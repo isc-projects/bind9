@@ -13,7 +13,6 @@ named.run
 /makejournal
 /systests.output
 /random.data
-parallel.mk
 /resolve
 /legacy.run.sh
 /run.log
