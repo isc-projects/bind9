@@ -53,6 +53,13 @@
 
 #include <tests/isc.h>
 
+/*
+ * Pick unused port outside the ephemeral port range, so we don't clash with
+ * connected sockets.
+ */
+#define UDP_TEST_PORT 9153
+#define TCP_TEST_PORT 9154
+
 typedef void (*stream_connect_function)(isc_nm_t *nm);
 
 static void
@@ -204,54 +211,8 @@ static isc_nm_recv_cb_t connect_readcb = NULL;
 #define atomic_assert_int_gt(val, exp) assert_true(atomic_load(&val) > exp)
 
 static int
-setup_ephemeral_port(isc_sockaddr_t *addr, sa_family_t family) {
-	socklen_t addrlen = sizeof(*addr);
-	uv_os_sock_t fd;
-	int r;
-
-	isc_sockaddr_fromin6(addr, &in6addr_loopback, 0);
-
-	fd = socket(AF_INET6, family, 0);
-	if (fd < 0) {
-		perror("setup_ephemeral_port: socket()");
-		return -1;
-	}
-
-	r = bind(fd, (const struct sockaddr *)&addr->type.sa,
-		 sizeof(addr->type.sin6));
-	if (r != 0) {
-		perror("setup_ephemeral_port: bind()");
-		isc__nm_closesocket(fd);
-		return r;
-	}
-
-	r = getsockname(fd, (struct sockaddr *)&addr->type.sa, &addrlen);
-	if (r != 0) {
-		perror("setup_ephemeral_port: getsockname()");
-		isc__nm_closesocket(fd);
-		return r;
-	}
-
-#if IPV6_RECVERR
-#define setsockopt_on(socket, level, name) \
-	setsockopt(socket, level, name, &(int){ 1 }, sizeof(int))
-
-	r = setsockopt_on(fd, IPPROTO_IPV6, IPV6_RECVERR);
-	if (r != 0) {
-		perror("setup_ephemeral_port");
-		isc__nm_closesocket(fd);
-		return r;
-	}
-#endif
-
-	return fd;
-}
-
-static int
 setup_test(void **state __attribute__((unused))) {
 	char *env_workers = getenv("ISC_TASK_WORKERS");
-	uv_os_sock_t tcp_listen_sock = -1;
-	uv_os_sock_t udp_listen_sock = -1;
 	size_t nworkers;
 
 	if (env_workers != NULL) {
@@ -273,21 +234,15 @@ setup_test(void **state __attribute__((unused))) {
 	isc_sockaddr_fromin6(&udp_connect_addr, &in6addr_loopback, 0);
 
 	udp_listen_addr = (isc_sockaddr_t){ .length = 0 };
-	udp_listen_sock = setup_ephemeral_port(&udp_listen_addr, SOCK_DGRAM);
-	if (udp_listen_sock < 0) {
-		return -1;
-	}
-	isc__nm_closesocket(udp_listen_sock);
+	isc_sockaddr_fromin6(&udp_listen_addr, &in6addr_loopback,
+			     UDP_TEST_PORT);
 
 	tcp_connect_addr = (isc_sockaddr_t){ .length = 0 };
 	isc_sockaddr_fromin6(&tcp_connect_addr, &in6addr_loopback, 0);
 
 	tcp_listen_addr = (isc_sockaddr_t){ .length = 0 };
-	tcp_listen_sock = setup_ephemeral_port(&tcp_listen_addr, SOCK_STREAM);
-	if (tcp_listen_sock < 0) {
-		return -1;
-	}
-	isc__nm_closesocket(tcp_listen_sock);
+	isc_sockaddr_fromin6(&tcp_listen_addr, &in6addr_loopback,
+			     TCP_TEST_PORT);
 
 	atomic_store(&do_send, true);
 	atomic_store(&nsends, esends);
