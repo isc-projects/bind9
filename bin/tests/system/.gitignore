@@ -25,4 +25,3 @@ named.run
 # pytest runner, which contain a hyphen in their file names.
 /*-*
 !/*-*.c
-!/custom-test-driver

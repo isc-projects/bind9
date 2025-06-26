@@ -298,7 +298,6 @@ stages:
       - '**/*.sh'
       - '**/*.sh.in'
       - 'bin/tests/system/org.isc.bind.system'
-      - 'bin/tests/system/custom-test-driver'
 
 .rule_mr_python: &rule_mr_python
   - if: '$CI_MERGE_REQUEST_DIFF_BASE_SHA != null'
