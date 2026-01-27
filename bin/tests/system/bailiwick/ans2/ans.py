@@ -17,7 +17,7 @@ import dns.rrset
 from isctest.asyncserver import QueryContext
 from isctest.asyncserver.actions import DnsResponseSend
 
-from bailiwick_ans import ResponseSpoofer, spoofing_server
+from ..bailiwick_ans import ResponseSpoofer, spoofing_server
 
 ATTACKER_IP = "10.53.0.3"
 TTL = 3600
