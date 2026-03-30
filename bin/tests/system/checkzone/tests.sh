@@ -47,7 +47,7 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-caa-rr.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "dns_rdata_fromtext: zones/bad-caa-rr\.db:15: near .*: syntax error" test.out.$n >/dev/null || ret=1
+      grep "dns_rdata_fromtext: zones/bad-caa-rr\.db:6: near .*: syntax error" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-cdnskey.db | zones/bad-cds.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
@@ -59,13 +59,13 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-dhcid.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-dhcid\.db:12: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-dhcid\.db:1: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-dns-sd-reverse.db)
       $CHECKZONE -k fail -i local 0.0.0.0.in-addr.arpa $db >test.out.$n 2>&1 || v=$?
-      grep "${db}:19: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
-      grep "${db}:20: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
-      grep "${db}:21: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
+      grep "${db}:8: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
+      grep "${db}:9: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
+      grep "${db}:10: near '!@#3.': bad name (check-names)" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-ds.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
@@ -77,8 +77,8 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-eid.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-eid.db:12: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
-      grep "zones/bad-eid.db:13: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-eid.db:1: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-eid.db:2: near eol: unexpected end of input" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-eui48-*.db | zones/bad-eui64-*.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
@@ -86,15 +86,15 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-generate-garbage.db | zones/bad-generate-missing-brace.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "\$GENERATE: ${db}:17: syntax error" test.out.$n >/dev/null || ret=1
+      grep "\$GENERATE: ${db}:6: syntax error" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-generate-range.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "\$GENERATE: ${db}:18: out of range" test.out.$n >/dev/null || ret=1
+      grep "\$GENERATE: ${db}:7: out of range" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-generate-tkey.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "\$GENERATE: ${db}:17: meta RR type 'TKEY'" test.out.$n >/dev/null || ret=1
+      grep "\$GENERATE: ${db}:6: meta RR type 'TKEY'" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-include-directory.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
@@ -111,31 +111,31 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-nsec3-length.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-nsec3-length.db:17: near 'IMQ912BREQP1POLAH3RMONG': out of range" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-nsec3-length.db:6: near 'IMQ912BREQP1POLAH3RMONG': out of range" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-nsec3-padded.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-nsec3-padded.db:19: near 'CPNMU===': bad base32 encoding" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-nsec3-padded.db:8: near 'CPNMU===': bad base32 encoding" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-nsec3owner-padded.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-nsec3owner-padded.db:18: CPNMU===.example: bad owner name (check-names)" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-nsec3owner-padded.db:7: CPNMU===.example: bad owner name (check-names)" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-svcb-alpn[123456].db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "${db}:17: near 'alpn=.*': syntax error" test.out.$n >/dev/null || ret=1
+      grep "${db}:6: near 'alpn=.*': syntax error" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-svcb-mandatory.db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-svcb-mandatory.db:17: near eol: disallowed (by application policy)" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-svcb-mandatory.db:6: near eol: disallowed (by application policy)" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-svcb-servername.db)
       $CHECKZONE -k fail -i local 0.0.0.0.in-addr.arpa $db >test.out.$n 2>&1 || v=$?
-      grep "${db}:17: near '_underscore.example.': bad name (check-names)" test.out.$n >/dev/null || ret=1
+      grep "${db}:6: near '_underscore.example.': bad name (check-names)" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-svcb.db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-svcb.db:17: near 'unknown=wha': syntax error" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-svcb.db:6: near 'unknown=wha': syntax error" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-tkey.db | zones/bad-tsig.db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
@@ -143,19 +143,19 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-unspec.db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad-unspec.db:16: near '^#': unknown class/type" test.out.$n >/dev/null || ret=1
+      grep "zones/bad-unspec.db:5: near '^#': unknown class/type" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad1.db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "zones/bad1.db:15: extra input text" test.out.$n >/dev/null || ret=1
+      grep "zones/bad1.db:6: extra input text" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad[234].db)
       $CHECKZONE -i local db $db >test.out.$n 2>&1 || v=$?
-      grep "\$GENERATE: ${db}:19: invalid range" test.out.$n >/dev/null || ret=1
+      grep "\$GENERATE: ${db}:8: invalid range" test.out.$n >/dev/null || ret=1
       ;;
     zones/badttl.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "zones/badttl.db:12: unexpected end of line" test.out.$n >/dev/null || ret=1
+      grep "zones/badttl.db:1: unexpected end of line" test.out.$n >/dev/null || ret=1
       ;;
     *)
       ret=1
