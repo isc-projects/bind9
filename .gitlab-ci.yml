@@ -251,16 +251,16 @@ stages:
 
 # Fedora
 
-.tsan-fedora-44-amd64: &tsan_fedora_44_amd64_image
-  image: "$CI_REGISTRY_IMAGE:tsan-fedora-44-amd64"
+.tsan-fedora-45-amd64: &tsan_fedora_45_amd64_image
+  image: "$CI_REGISTRY_IMAGE:tsan-fedora-45-amd64"
   <<: *linux_amd64
 
-.fedora-44-amd64: &fedora_44_amd64_image
-  image: "$CI_REGISTRY_IMAGE:fedora-44-amd64"
+.fedora-45-amd64: &fedora_45_amd64_image
+  image: "$CI_REGISTRY_IMAGE:fedora-45-amd64"
   <<: *linux_amd64
 
-.fedora-44-arm64: &fedora_44_arm64_image
-  image: "$CI_REGISTRY_IMAGE:fedora-44-arm64"
+.fedora-45-arm64: &fedora_45_arm64_image
+  image: "$CI_REGISTRY_IMAGE:fedora-45-arm64"
   <<: *linux_arm64
 
 # Ubuntu
@@ -1835,7 +1835,7 @@ unit:gcc:resolute:amd64:
     - job: gcc:resolute:amd64
       artifacts: true
 
-# Jobs for ASAN builds on Fedora 44 (amd64)
+# Jobs for ASAN builds on Fedora 45 (amd64)
 
 gcc:asan:
   variables:
@@ -1843,21 +1843,21 @@ gcc:asan:
     CFLAGS: "${CFLAGS_COMMON} -fsanitize=address,undefined"
     LDFLAGS: "-fsanitize=address,undefined"
     EXTRA_CONFIGURE: "--with-libidn2 --without-jemalloc"
-  <<: *fedora_44_amd64_image
+  <<: *fedora_45_amd64_image
   <<: *build_job
 
 system:gcc:asan:
   variables:
     LSAN_OPTIONS: "suppressions=$CI_PROJECT_DIR/suppr-lsan.txt"
     TEST_PARALLEL_JOBS: 3
-  <<: *fedora_44_amd64_image
+  <<: *fedora_45_amd64_image
   <<: *system_test_job
   needs:
     - job: gcc:asan
       artifacts: true
 
 unit:gcc:asan:
-  <<: *fedora_44_amd64_image
+  <<: *fedora_45_amd64_image
   <<: *unit_test_job
   needs:
     - job: gcc:asan
@@ -1890,7 +1890,7 @@ unit:clang:asan:
     - job: clang:asan
       artifacts: true
 
-# Jobs for TSAN builds on Fedora 44 (amd64)
+# Jobs for TSAN builds on Fedora 45 (amd64)
 
 gcc:tsan:
   variables:
@@ -1898,13 +1898,13 @@ gcc:tsan:
     CFLAGS: "${CFLAGS_COMMON} -Wno-stringop-overread -ggdb -O2 -fsanitize=thread"
     LDFLAGS: "-fsanitize=thread -Wl,--disable-new-dtags"
     EXTRA_CONFIGURE: "--with-libidn2 --enable-pthread-rwlock --without-jemalloc PKG_CONFIG_PATH=/opt/tsan/lib/pkgconfig"
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *build_job
 
 system:gcc:tsan:
   variables:
     TSAN_OPTIONS: "${TSAN_OPTIONS_FEDORA}"
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *system_test_tsan_job
   <<: *extra_system_tests_triggering_rules
   needs:
@@ -1914,7 +1914,7 @@ system:gcc:tsan:
 unit:gcc:tsan:
   variables:
     TSAN_OPTIONS: "${TSAN_OPTIONS_FEDORA}"
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *unit_test_tsan_job
   <<: *api_pipelines_schedules_tags_triggers_web_triggering_rules
   needs:
@@ -2072,7 +2072,7 @@ unit:clang:freebsd15:amd64:
 # Build and run tests with TSAN against the latest git version of libuv
 
 gcc:tsan:libuv-git:amd64:
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *build_job
   variables:
     # The job installs libuv git into the source tree.  /opt/tsan in the
@@ -2091,7 +2091,7 @@ gcc:tsan:libuv-git:amd64:
     - git clone --depth 1 https://github.com/libuv/libuv.git /tmp/libuv
     - cd /tmp/libuv
     - sh autogen.sh
-    # Same flags as the libuv build in the tsan-fedora-44 image.
+    # Same flags as the libuv build in the tsan-fedora-45 image.
     - CFLAGS="-rdynamic -ggdb -O2 -Wno-deprecated-declarations -fno-omit-frame-pointer -fno-optimize-sibling-calls -fPIC -fsanitize=thread -Wl,-rpath=/opt/tsan/lib -Wl,--enable-new-dtags" LDFLAGS="-fPIE -fsanitize=thread -Wl,-rpath=/opt/tsan/lib -Wl,--disable-new-dtags" ./configure --prefix="$CI_PROJECT_DIR/libuv"
     - make -j"$BUILD_PARALLEL_JOBS"
     - make install
@@ -2102,7 +2102,7 @@ gcc:tsan:libuv-git:amd64:
 system:gcc:tsan:libuv-git:amd64:
   variables:
     TSAN_OPTIONS: "${TSAN_OPTIONS_FEDORA}"
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *system_test_tsan_job
   needs:
     - job: gcc:tsan:libuv-git:amd64
@@ -2113,7 +2113,7 @@ system:gcc:tsan:libuv-git:amd64:
 unit:gcc:tsan:libuv-git:amd64:
   variables:
     TSAN_OPTIONS: "${TSAN_OPTIONS_FEDORA}"
-  <<: *tsan_fedora_44_amd64_image
+  <<: *tsan_fedora_45_amd64_image
   <<: *unit_test_tsan_job
   before_script:
     - bin/named/named -V > named.version
