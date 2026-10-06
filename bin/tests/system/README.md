@@ -44,7 +44,7 @@ DNS.  Generally, one of the test servers (usually ns1) is set up as a root
 nameserver and is listed in the hints file of the others.
 
 For task-oriented recipes (adding a new test directory, writing a regression
-reproducer, mocking a misbehaving server, setting up zones), see
+reproducer, setting up zones), see
 [the cookbook](COOKBOOK.md).
 
 
@@ -386,38 +386,6 @@ runner if it upholds the convention expected by pytest (especially when it
 comes to naming files and test functions).  A new system test directory also
 needs to be added to `TESTS` in `Makefile.am`, in order to be included in
 `make check` runs.
-
-
-### Writing a regression reproducer
-
-The goal: turn "issue #NNNN" into a failing test with minimal ceremony.
-
-1. **Decide the server topology.** Most reproducers need one of:
-   - a single authoritative `named` (answer content bugs) — the skeleton
-     recipe above;
-   - a resolver plus a mock server that misbehaves (resolver bugs) — see
-     the mock server recipe below;
-   - signed zones and a validating resolver (DNSSEC bugs) — see the zone
-     setup recipe below.
-
-2. **Find the closest existing test and copy its shape.**  Good exemplars:
-   `dispatch` (resolver + python mock server), `dnssec_py` (signed zones,
-   validator, multiple modules sharing one server set), `nsec3` (multi-module
-   family), `kasp` (key management state machines).
-
-3. **Decide where the test lives.**  If an existing directory already has the
-   server set you need, add a new `tests_*.py` module there; otherwise create
-   a new directory.  Each module gets its own temporary directory, port
-   range, and parallel slot, so you are not entangled with the other modules.
-   Test functions *within* a module, however, run in file order against the
-   same live servers: a new test inherits whatever state the tests above it
-   left behind (cache contents, dynamic updates) and can disturb the tests
-   below it.
-
-4. **Write the test to fail first.**  Run it against an unfixed build and
-   make sure it fails for the reason the issue describes — `ns*/named.run`
-   in the kept temporary directory is the place to verify that.  Then apply
-   the fix and watch it pass.
 
 
 ### Mock a misbehaving server
