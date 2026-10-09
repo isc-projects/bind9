@@ -585,10 +585,7 @@ class AsyncDnsServer(_AsyncServer):
         try:
             if self._connection_handler:
                 await self._connection_handler.handle(reader, writer, peer)
-            while True:
-                wire = await self._read_tcp_query(reader, peer)
-                if not wire:
-                    break
+            while wire := await self._read_tcp_query(reader, peer):
                 await self._send_tcp_response(writer, peer, wire)
         except _ConnectionTeardownRequested:
             pass
