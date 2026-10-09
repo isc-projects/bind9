@@ -113,6 +113,8 @@ lint.select = [
   "UP032",
   # nested with statements
   "SIM117",
+  # zip() without strict=
+  "B905",
 ]
 extend-exclude = [
   "bin/tests/system/vulture_ignore_list.py",
