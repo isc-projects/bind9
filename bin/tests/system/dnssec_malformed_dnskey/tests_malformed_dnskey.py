@@ -47,20 +47,10 @@ MALFORMED_ZSK_KEY_TAG = 20071
 
 
 def create_malformed_rr(rr, n=0):
-    malformed_rr = dns.rdtypes.ANY.RRSIG.RRSIG(
-        rdclass=rr.rdclass,
-        rdtype=rr.rdtype,
-        type_covered=rr.type_covered,
-        algorithm=rr.algorithm,
-        labels=rr.labels,
+    return rr.replace(
         original_ttl=rr.original_ttl - n,  # edit TTL so multiple RRSIGs can be added
-        expiration=rr.expiration,
-        inception=rr.inception,
         key_tag=MALFORMED_ZSK_KEY_TAG,  # overwrite with the malformed ZSKs
-        signer=rr.signer,
-        signature=rr.signature,
     )
-    return malformed_rr
 
 
 def bootstrap():
