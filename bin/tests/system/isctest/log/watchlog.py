@@ -98,8 +98,7 @@ class WatchLog(abc.ABC):
         while time.monotonic() < self._deadline:
             for line in self._reader.readlines():
                 for regex in regexes:
-                    match = regex.search(line)
-                    if match:
+                    if match := regex.search(line):
                         return match
             time.sleep(0.1)
         raise WatchLogTimeout(

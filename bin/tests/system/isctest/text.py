@@ -41,8 +41,7 @@ class Grep(abc.ABC):
         regex = compile_pattern(pattern)
 
         for line in self.readlines():
-            match = regex.search(line)
-            if match:
+            if match := regex.search(line):
                 yield match
 
     def grep(self, pattern: FlexPattern) -> List[Match]:
@@ -168,8 +167,5 @@ class LineReader(Grep):
         """
         Wrapper around io.readline() which only returns finished lines.
         """
-        while True:
-            line = self.readline()
-            if line is None:
-                return
+        while (line := self.readline()) is not None:
             yield line
