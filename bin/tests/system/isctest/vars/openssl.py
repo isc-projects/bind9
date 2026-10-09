@@ -36,8 +36,7 @@ def parse_openssl_config(path: str | None):
     log.debug(f"parsing openssl config: {path}")
     with open(path, "r", encoding="utf-8") as conf:
         for line in conf:
-            res = regex.match(line)
-            if res:
+            if res := regex.match(line):
                 key = res.group(1).strip()
                 val = res.group(2).strip()
                 if key == "engine_id":
