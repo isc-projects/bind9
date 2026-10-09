@@ -79,29 +79,31 @@ def test_sig0_doh(ns1, named_httpsport):
 
     ctx = dns.query.make_ssl_context(verify=False, check_hostname=False)
 
-    with socket.create_connection((ns1.ip, named_httpsport)) as sock:
-        with ctx.wrap_socket(sock) as conn:
-            h2 = H2Connection()
-            h2.initiate_connection()
+    with (
+        socket.create_connection((ns1.ip, named_httpsport)) as sock,
+        ctx.wrap_socket(sock) as conn,
+    ):
+        h2 = H2Connection()
+        h2.initiate_connection()
 
-            stream = h2.get_next_available_stream_id()
-            h2.send_headers(
-                stream,
-                [
-                    (":method", "POST"),
-                    (":scheme", "https"),
-                    (":authority", f"{ns1.ip}:{named_httpsport}"),
-                    (":path", "/dns-query"),
-                    ("content-type", "application/dns-message"),
-                    ("content-length", str(len(msg))),
-                ],
-            )
-            h2.send_data(stream, msg, end_stream=True)
+        stream = h2.get_next_available_stream_id()
+        h2.send_headers(
+            stream,
+            [
+                (":method", "POST"),
+                (":scheme", "https"),
+                (":authority", f"{ns1.ip}:{named_httpsport}"),
+                (":path", "/dns-query"),
+                ("content-type", "application/dns-message"),
+                ("content-length", str(len(msg))),
+            ],
+        )
+        h2.send_data(stream, msg, end_stream=True)
 
-            # Send the query and immediately close the connection.
-            # named should gracefully handle the fact the connection is
-            # now closed after it checked the message signature.
-            conn.sendall(h2.data_to_send())
+        # Send the query and immediately close the connection.
+        # named should gracefully handle the fact the connection is
+        # now closed after it checked the message signature.
+        conn.sendall(h2.data_to_send())
 
     # If the server succesfully restarted, it means it didn't crash.
     with ns1.watch_log_from_here() as watcher:
