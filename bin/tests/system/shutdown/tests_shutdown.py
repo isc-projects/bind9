@@ -167,21 +167,21 @@ def test_named_shutdown(kill_method):
     named_cmdline = isctest.run.get_named_cmdline(cfg_dir)
     instance = isctest.instance.NamedInstance("resolver", num=3)
 
-    with open(os.path.join(cfg_dir, "named.run"), "ab") as named_log:
-        with subprocess.Popen(
-            named_cmdline, cwd=cfg_dir, stderr=named_log
-        ) as named_proc:
-            try:
-                isctest.check.named_alive(named_proc, resolver_ip)
-                do_work(
-                    named_proc,
-                    resolver_ip,
-                    instance,
-                    kill_method,
-                    n_workers=12,
-                    n_queries=16,
-                )
-                assert wait_for_proc_termination(named_proc)
-                assert named_proc.returncode == 0, "named crashed"
-            finally:  # Ensure named is terminated in case of an exception
-                named_proc.kill()
+    with (
+        open(os.path.join(cfg_dir, "named.run"), "ab") as named_log,
+        subprocess.Popen(named_cmdline, cwd=cfg_dir, stderr=named_log) as named_proc,
+    ):
+        try:
+            isctest.check.named_alive(named_proc, resolver_ip)
+            do_work(
+                named_proc,
+                resolver_ip,
+                instance,
+                kill_method,
+                n_workers=12,
+                n_queries=16,
+            )
+            assert wait_for_proc_termination(named_proc)
+            assert named_proc.returncode == 0, "named crashed"
+        finally:  # Ensure named is terminated in case of an exception
+            named_proc.kill()
