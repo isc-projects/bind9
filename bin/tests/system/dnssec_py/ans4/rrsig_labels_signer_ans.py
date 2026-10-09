@@ -37,11 +37,11 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import base64
-import hashlib
 import logging
 import time
 
 from cryptography.hazmat.primitives import serialization
+from dns.dnssectypes import NSEC3Hash
 from dns.rdtypes.dnskeybase import Flag
 
 import dns.dnssec
@@ -69,14 +69,6 @@ def _to_b32hex_lower(data: bytes) -> str:
     Base32hex-encode bytes, lowercase, no padding (NSEC3 owner-name form).
     """
     return base64.b32hexencode(data).decode().rstrip("=").lower()
-
-
-def _nsec3_sha1(name: str) -> bytes:
-    """
-    SHA-1 NSEC3 hash of name (0 iterations, empty salt).
-    """
-    wire = dns.name.from_text(name).canonicalize().to_wire()
-    return hashlib.sha1(wire).digest()
 
 
 def _inc_bytes(b: bytes) -> bytes:
@@ -176,7 +168,11 @@ class AttackerZoneHandler(ResponseHandler):
 
         # NSEC3 covering hash(attacker.rrsig-labels-signer.) for the
         # NEEDNOQNAME proof (validator.c:findnsec3proofs).
-        h = _nsec3_sha1(ZONE_NAME)
+        h = base64.b32hexdecode(
+            dns.dnssec.nsec3_hash(
+                ZONE_NAME, salt=b"", iterations=0, algorithm=NSEC3Hash.SHA1
+            )
+        )
         h_owner = _dec_bytes(h)  # owner hash just below target
         h_next = _inc_bytes(h)  # next  hash just above target
 
@@ -184,7 +180,7 @@ class AttackerZoneHandler(ResponseHandler):
         nsec3_rdata = dns.rdtypes.ANY.NSEC3.NSEC3(
             rdclass=dns.rdataclass.IN,
             rdtype=dns.rdatatype.NSEC3,
-            algorithm=1,  # SHA-1
+            algorithm=NSEC3Hash.SHA1,
             flags=0,
             iterations=0,
             salt=b"",
