@@ -107,7 +107,7 @@ def test_glue_truncation(qname, dnssec):
             # Zones used in this test were created with dig in mind that, unlike dnspython,
             # by default, sets a cookie. Given that the message size must be close to the
             # truncation limit, we also need to set a cookie here.
-            options=[dns.edns.GenericOption(dns.edns.OptionType.COOKIE, b"0xda13cc")],
+            options=[dns.edns.CookieOption(client=b"0xda13cc", server=b"")],
         )
         msg.want_dnssec(wanted=True)
     res = isctest.query.udp(msg, "10.53.0.1")
