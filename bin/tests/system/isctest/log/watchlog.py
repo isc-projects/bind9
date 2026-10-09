@@ -10,7 +10,7 @@
 # information regarding copyright ownership.
 
 from re import Match, Pattern
-from typing import Any, TextIO, TypeAlias, TypeVar
+from typing import Self, TextIO, TypeAlias, TypeVar
 
 import abc
 import os
@@ -354,7 +354,7 @@ class WatchLog(abc.ABC):
 
         return matches
 
-    def __enter__(self) -> Any:
+    def __enter__(self) -> Self:
         self._fd = open(self._path, encoding="utf-8")
         self._seek_on_enter()
         self._reader = LineReader(self._fd)
@@ -371,7 +371,7 @@ class WatchLog(abc.ABC):
         """
         raise NotImplementedError
 
-    def __exit__(self, *_: Any) -> None:
+    def __exit__(self, *_: object) -> None:
         if not self._wait_function_called:
             raise WatchLogException("wait_for_*() was not called")
         self._reader = None

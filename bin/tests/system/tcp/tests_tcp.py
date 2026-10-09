@@ -11,7 +11,7 @@
 
 from collections.abc import Iterable, Iterator
 from types import TracebackType
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
 import asyncio
 import contextlib
@@ -68,7 +68,7 @@ class TcpStatus(NamedTuple):
             )
 
     @classmethod
-    def of(cls, ns: NamedInstance) -> "TcpStatus":
+    def of(cls, ns: NamedInstance) -> Self:
         status = ns.rndc("status").out
 
         def value(label: str) -> str:
@@ -98,8 +98,8 @@ class TcpStatus(NamedTuple):
         recursive_high_water: int | None = None,
         timeout: int = 2,
         delay: int = 1,
-    ) -> "TcpStatus":
-        status: TcpStatus | None = None
+    ) -> Self:
+        status: Self | None = None
 
         def check() -> bool:
             nonlocal status
@@ -123,7 +123,7 @@ class TcpConnectionPool:
     def __init__(self) -> None:
         self.connections: list[socket.socket] = []
 
-    async def __aenter__(self) -> "TcpConnectionPool":
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(
