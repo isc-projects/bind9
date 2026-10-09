@@ -10,7 +10,6 @@
 # information regarding copyright ownership.
 
 import socket
-import ssl
 import struct
 import time
 
@@ -18,6 +17,7 @@ from h2.connection import H2Connection
 
 import dns.message
 import dns.name
+import dns.query
 import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
@@ -77,9 +77,7 @@ def sig0_wire():
 def test_sig0_doh(ns1, named_httpsport):
     msg = sig0_wire()
 
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx = dns.query.make_ssl_context(verify=False, check_hostname=False)
 
     with socket.create_connection((ns1.ip, named_httpsport)) as sock:
         with ctx.wrap_socket(sock) as conn:
