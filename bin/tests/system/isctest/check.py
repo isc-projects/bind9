@@ -9,15 +9,13 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from typing import cast
 
 import difflib
 import os
 import shutil
 
-from dns.edns import EDECode, EDEOption
+from dns.edns import EDECode
 
-import dns.edns
 import dns.flags
 import dns.message
 import dns.rcode
@@ -83,27 +81,11 @@ def noraflag(message: dns.message.Message) -> None:
     assert (message.flags & dns.flags.RA) == 0, str(message)
 
 
-def _extract_ede_options(
-    message: dns.message.Message,
-) -> list[EDEOption]:
-    """
-    Extract EDE options from the DNS message.
-    """
-    return cast(
-        list[EDEOption],
-        [
-            option
-            for option in message.options
-            if option.otype == dns.edns.OptionType.EDE
-        ],
-    )
-
-
 def noede(message: dns.message.Message) -> None:
     """
     Check that message contains no EDE option.
     """
-    ede_options = _extract_ede_options(message)
+    ede_options = message.extended_errors()
     assert not ede_options, f"unexpected EDE options {ede_options} in {message}"
 
 
@@ -111,7 +93,7 @@ def ede(message: dns.message.Message, code: EDECode, text: str | None = None) ->
     """
     Check if message contains expected EDE code (and its text).
     """
-    msg_opts = _extract_ede_options(message)
+    msg_opts = message.extended_errors()
     matching_opts = [opt for opt in msg_opts if opt.code == code]
 
     assert matching_opts, f"missing EDE code {code} in {message}"
