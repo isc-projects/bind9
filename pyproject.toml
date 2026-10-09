@@ -110,6 +110,8 @@ lint.select = [
   "UP045",
   # datetime.UTC alias
   "UP017",
+  # TimeoutError aliases
+  "UP041",
   # f-strings
   "UP031",
   "UP032",
