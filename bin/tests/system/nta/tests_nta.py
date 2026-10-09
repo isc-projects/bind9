@@ -14,8 +14,6 @@ from re import compile as Re
 import os
 import time
 
-import dns.edns
-
 import isctest
 
 # Extended DNS Error INFO-CODE disclosing that a Negative Trust Anchor was
@@ -28,9 +26,7 @@ def active(blob):
 
 
 def has_ede(res, code):
-    return any(
-        opt.otype == dns.edns.OptionType.EDE and opt.code == code for opt in res.options
-    )
+    return any(opt.code == code for opt in res.extended_errors())
 
 
 # global start-time variable
