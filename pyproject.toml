@@ -111,6 +111,8 @@ lint.select = [
   # f-strings
   "UP031",
   "UP032",
+  # nested with statements
+  "SIM117",
 ]
 extend-exclude = [
   "bin/tests/system/vulture_ignore_list.py",
