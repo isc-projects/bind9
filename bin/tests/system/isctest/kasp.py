@@ -369,8 +369,7 @@ class Key(FileZoneKey):
         regex = rf";\s+{metadata}:\s+(\d+).*"
         with open(self.keyfile, "r", encoding="utf-8") as file:
             for line in file:
-                match = re.match(regex, line)
-                if match is not None:
+                if match := re.match(regex, line):
                     try:
                         return KeyTimingMetadata(match.group(1))
                     except ValueError:
@@ -393,8 +392,7 @@ class Key(FileZoneKey):
             regex = rf";\s+{metadata}:\s+(\S+).*"
         with open(file, "r", encoding="utf-8") as fp:
             for line in fp:
-                match = re.match(regex, line)
-                if match is not None:
+                if match := re.match(regex, line):
                     value = match.group(1)
                     break
         if must_exist and value == "undefined":
@@ -741,14 +739,12 @@ def keydir_to_keylist(
     if keydir is None:
         regex = rf"(K{zone}\.\+.*\+.*)\.key"
         for filename in glob.glob(f"K{zone}.+*+*.key"):
-            match = re.match(regex, filename)
-            if match is not None:
+            if match := re.match(regex, filename):
                 all_keys.append(Key(match.group(1)))
     else:
         regex = rf"{keydir}/(K{zone}\.\+.*\+.*)\.key"
         for filename in glob.glob(f"{keydir}/K{zone}.+*+*.key"):
-            match = re.match(regex, filename)
-            if match is not None:
+            if match := re.match(regex, filename):
                 all_keys.append(Key(match.group(1), keydir))
 
     states = ["GoalState", "DNSKEYState", "KRRSIGState", "ZRRSIGState", "DSState"]
