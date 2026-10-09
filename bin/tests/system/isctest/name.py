@@ -54,9 +54,7 @@ class ZoneAnalyzer:
 
     @classmethod
     def read_path(cls, zpath, origin):
-        with open(zpath, encoding="ascii") as zf:
-            zonedb = dns.zone.from_file(zf, origin, relativize=False)
-        return cls(zonedb)
+        return cls(dns.zone.from_file(zpath, origin, relativize=False))
 
     def __init__(self, zone: dns.zone.Zone):
         self.zone = zone
