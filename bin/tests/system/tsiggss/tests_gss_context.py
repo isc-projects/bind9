@@ -83,9 +83,9 @@ def establish(ns1, monkeypatch):
         token,
     )
     query.additional.append(dns.rrset.from_rdata(name, 0, tkey))
-    wire = query.to_wire()
+    wire = query.to_wire(prepend_length=True)
     with socket.create_connection((ns1.ip, ns1.ports.dns), timeout=5) as sock:
-        sock.sendall(struct.pack("!H", len(wire)) + wire)
+        sock.sendall(wire)
         size = struct.unpack("!H", read_exact(sock, 2))[0]
         response_wire = read_exact(sock, size)
     response = dns.message.from_wire(response_wire, keyring=False)
