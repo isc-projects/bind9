@@ -112,6 +112,10 @@ lint.select = [
   "UP017",
   # TimeoutError aliases
   "UP041",
+  # __enter__ and friends return Self
+  "PYI034",
+  # __exit__ star-args are object
+  "PYI036",
   # f-strings
   "UP031",
   "UP032",
