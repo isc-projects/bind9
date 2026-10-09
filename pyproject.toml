@@ -108,6 +108,8 @@ lint.select = [
   "UP007",
   "UP035",
   "UP045",
+  # datetime.UTC alias
+  "UP017",
   # f-strings
   "UP031",
   "UP032",
