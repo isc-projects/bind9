@@ -15,8 +15,6 @@ from re import compile as Re
 import os
 import pytest
 
-pytest.importorskip("cryptography")
-
 from cryptography.hazmat.primitives.asymmetric import ec
 
 import dns
@@ -30,16 +28,11 @@ import isctest
 def generate_key():
     algorithm = dns.dnssec.Algorithm.ECDSAP384SHA384
     ksk_private_key = ec.generate_private_key(ec.SECP384R1())
-    try:
-        ksk_dnskey = dns.dnssec.make_dnskey(
-            public_key=ksk_private_key.public_key(),
-            algorithm=algorithm,
-            flags=Flag.ZONE | Flag.SEP,
-        )
-    except ImportError as exc:
-        # if the cryptography package is too old, the make_dnskey() function
-        # will raise ImportError at runtime
-        pytest.skip(f"{exc}")
+    ksk_dnskey = dns.dnssec.make_dnskey(
+        public_key=ksk_private_key.public_key(),
+        algorithm=algorithm,
+        flags=Flag.ZONE | Flag.SEP,
+    )
     return ksk_private_key, ksk_dnskey
 
 
