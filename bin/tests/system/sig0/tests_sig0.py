@@ -12,19 +12,19 @@
 import base64
 import glob
 import os
-import struct
 import time
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+import dns.dnssec
 import dns.flags
 import dns.message
 import dns.name
-import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
+import dns.rdtypes.ANY.SIG
 import dns.renderer
 import dns.rrset
 
@@ -83,27 +83,27 @@ def make_sig0_query(key_file, key_name_str):
     inception = now - 3600
     signer_name = dns.name.from_text(key_name_str)
 
-    # Construct SIG RDATA header (0=SIG(0), 8=RSASHA256, 0=Labels)
-    sig_rdata_header = struct.pack(
-        "!HBBIIIH", 0, 8, 0, 0, expiration, inception, key_tag
+    # The record starts out without a signature, as its wire form is part
+    # of the data being signed.
+    unsigned_sig = dns.rdtypes.ANY.SIG.SIG(
+        dns.rdataclass.ANY,
+        dns.rdatatype.SIG,
+        type_covered=dns.rdatatype.NONE,
+        algorithm=dns.dnssec.Algorithm.RSASHA256,
+        labels=0,
+        original_ttl=0,
+        expiration=expiration,
+        inception=inception,
+        key_tag=key_tag,
+        signer=signer_name,
+        signature=b"",
     )
-
-    sig_rdata_pre_sig = sig_rdata_header + signer_name.to_wire()
 
     # Sign: ( SIG RDATA sans signature ) + ( Message )
     signature = private_key.sign(
-        sig_rdata_pre_sig + msg_bytes, padding.PKCS1v15(), hashes.SHA256()
+        unsigned_sig.to_wire() + msg_bytes, padding.PKCS1v15(), hashes.SHA256()
     )
-
-    # Create the SIG RR
-    full_sig_rdata = sig_rdata_pre_sig + signature
-    sig_rr = dns.rdata.from_wire(
-        dns.rdataclass.ANY,
-        dns.rdatatype.SIG,
-        full_sig_rdata,
-        0,
-        len(full_sig_rdata),
-    )
+    sig_rr = unsigned_sig.replace(signature=signature)
     sig_rrset = dns.rrset.from_rdata(qname, 0, sig_rr)
     query.additional.append(sig_rrset)
 

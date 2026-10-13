@@ -9,8 +9,8 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
+import base64
 import socket
-import struct
 import time
 
 from h2.connection import H2Connection
@@ -31,30 +31,15 @@ pytestmark = [isctest.mark.with_libnghttp2]
 def sig0_wire():
     now = int(time.time())
 
-    # dnspython doesn't seems to have a way to put this in a higher level way,
-    # so let's construct the SIG(0) rdata "manually".
-    # `!` means network byte order, `H` 2 bytes, `B` 1 byte, `I` 4 bytes.
-    sig_rdata = (
-        struct.pack(
-            "!HBBIIIH",
-            0,  # 0 as SIG(0) doesn't sign a specific RR type, but the whole message.
-            8,  # RSA/SHA-256 (but it could by anything for this attack)
-            0,  # Labels: SIG(0) does not describe a DNS name, so this is zero
-            0,  # TTL
-            now + 300,  # Expiration
-            now - 300,  # Inception
-            123,  # Key tag (could also be anything for this attack)
-        )
-        + (dns.name.from_text("sig0.invalid.").to_wire())
-        + (b"\x00" * 256)  # The invalid signature
-    )
-
-    sig = dns.rdata.from_wire(
+    # SIG(0) signs the whole message rather than an RR type, so the covered
+    # type is NONE and the labels field is zero.  The algorithm and key tag
+    # could be anything for this attack, and so could the invalid signature,
+    # which is 256 zero bytes.
+    sig = dns.rdata.from_text(
         dns.rdataclass.ANY,
         dns.rdatatype.SIG,
-        sig_rdata,
-        0,
-        len(sig_rdata),
+        f"NONE RSASHA256 0 0 {now + 300} {now - 300} 123 sig0.invalid. "
+        + base64.b64encode(bytes(256)).decode(),
     )
 
     msg = dns.message.make_query(

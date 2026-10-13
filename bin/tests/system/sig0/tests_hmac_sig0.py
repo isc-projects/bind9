@@ -9,7 +9,7 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-import struct
+import base64
 
 import dns.flags
 import dns.message
@@ -33,7 +33,6 @@ def make_sig0_query(qname_str, key_name_str, truncate_sig):
     key_tag = 11622
     expiration = 0x7FFFFFFF
     inception = 0
-    signer_name = dns.name.from_text(key_name_str)
     # Precalculated HMAC
     signature = bytes.fromhex(
         "c5bc8e6b21adca9245d1c9e03324ff30d9fb2ef095e9212ea386161a19f5d413"
@@ -41,21 +40,13 @@ def make_sig0_query(qname_str, key_name_str, truncate_sig):
     if truncate_sig:
         signature = signature[0:1]
 
-    # Construct SIG RDATA header (0=SIG(0), 163=HMACSHA256, 0=Labels)
-    sig_rdata_header = struct.pack(
-        "!HBBIIIH", 0, 163, 0, 0, expiration, inception, key_tag
-    )
-
-    sig_rdata_pre_sig = sig_rdata_header + signer_name.to_wire()
-
-    # Create the SIG RR
-    full_sig_rdata = sig_rdata_pre_sig + signature
-    sig_rr = dns.rdata.from_wire(
+    # SIG(0) covers the whole message: type NONE, labels 0, TTL 0;
+    # algorithm 163 is HMAC-SHA256
+    sig_rr = dns.rdata.from_text(
         dns.rdataclass.ANY,
         dns.rdatatype.SIG,
-        full_sig_rdata,
-        0,
-        len(full_sig_rdata),
+        f"NONE 163 0 0 {expiration} {inception} {key_tag} {key_name_str} "
+        + base64.b64encode(signature).decode(),
     )
     sig_rrset = dns.rrset.from_rdata(root, 0, sig_rr)
     query.additional.append(sig_rrset)
