@@ -75,26 +75,22 @@ def _sign_nsec3_zone(db_in, signed_out, origin) -> isctest.template.TrustAnchor:
 
 
 def bootstrap():
-    try:
-        result = {
-            "ksk_public_key": _sign_zone(
-                "ans2/example.db.in", "ans2/example.signed.db", "example."
-            ),
-            "secure_ksk_public_key": _sign_zone(
-                "ans2/secure.db.in", "ans2/secure.signed.db", "secure."
-            ),
-            "parent_ksk_public_key": _sign_zone(
-                "ans2/parent.db.in",
-                "ans2/zones/parent.db.signed",
-                "parent.",
-            ),
-            "stuffed_ta": _sign_nsec3_zone(
-                "stuffed.db.in", "stuffed.signed.zone", "stuffed."
-            ),
-        }
-    except ImportError as exc:
-        pytest.skip(f"{exc}")
-    return result
+    return {
+        "ksk_public_key": _sign_zone(
+            "ans2/example.db.in", "ans2/example.signed.db", "example."
+        ),
+        "secure_ksk_public_key": _sign_zone(
+            "ans2/secure.db.in", "ans2/secure.signed.db", "secure."
+        ),
+        "parent_ksk_public_key": _sign_zone(
+            "ans2/parent.db.in",
+            "ans2/zones/parent.db.signed",
+            "parent.",
+        ),
+        "stuffed_ta": _sign_nsec3_zone(
+            "stuffed.db.in", "stuffed.signed.zone", "stuffed."
+        ),
+    }
 
 
 def _assert_alive(ip):

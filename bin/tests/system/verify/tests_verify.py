@@ -60,16 +60,11 @@ def bootstrap():
     def generate_keys():
         algorithm = dns.dnssec.Algorithm.RSASHA256
         ksk_private_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
-        try:
-            ksk_dnskey = dns.dnssec.make_dnskey(
-                public_key=ksk_private_key.public_key(),
-                algorithm=algorithm,
-                flags=Flag.ZONE | Flag.SEP,
-            )
-        except ImportError as exc:
-            # if the cryptography package is too old, the make_dnskey() function
-            # will raise ImportError at runtime
-            pytest.skip(f"{exc}")
+        ksk_dnskey = dns.dnssec.make_dnskey(
+            public_key=ksk_private_key.public_key(),
+            algorithm=algorithm,
+            flags=Flag.ZONE | Flag.SEP,
+        )
         return ksk_private_key, ksk_dnskey
 
     def gen_and_sign(name, nsec3=False):
