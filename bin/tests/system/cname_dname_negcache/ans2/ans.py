@@ -17,7 +17,7 @@ from dns import name, rcode, rdataclass, rdatatype, rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
-from isctest.asyncserver.handlers import StaticResponseHandler
+from isctest.asyncserver.handlers import SingleResponseHandler
 from isctest.asyncserver.matchers import Qname, Qtype
 
 # The attack relies on the resolver caching the positive CNAME/DNAME answer
@@ -62,13 +62,13 @@ def build_rrset(
     return rrset.from_text(qname, ttl, rdataclass.IN, rtype, rdata)
 
 
-class FooTestNsHandler(StaticResponseHandler):
+class FooTestNsHandler(SingleResponseHandler):
     matcher = Qname("foo.test.") & Qtype(rdatatype.NS)
     answer = [build_rrset("foo.test.", rdatatype.NS, "ns.foo.test.")]
     additional = [build_rrset("ns.foo.test.", rdatatype.A, "10.53.0.2")]
 
 
-class DelayedDnameNegHandler(StaticResponseHandler):
+class DelayedDnameNegHandler(SingleResponseHandler):
     matcher = Qname("foo.test.") & Qtype(rdatatype.DNAME)
     authority = [
         build_rrset(
@@ -86,7 +86,7 @@ class DelayedDnameNegHandler(StaticResponseHandler):
             yield response
 
 
-class DnamePosHandler(StaticResponseHandler):
+class DnamePosHandler(SingleResponseHandler):
     matcher = Qname("a.foo.test.") & Qtype(rdatatype.A)
     answer = [
         build_rrset("foo.test.", rdatatype.DNAME, "bar.test."),
