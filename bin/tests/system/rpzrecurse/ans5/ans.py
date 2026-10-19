@@ -11,7 +11,9 @@
 
 from collections.abc import AsyncGenerator
 
+import dns.name
 import dns.rcode
+import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
 
@@ -21,16 +23,26 @@ from isctest.asyncserver.matchers import Qtype
 from isctest.template import ANS5
 
 
+def rrset(
+    owner: str | dns.name.Name,
+    rdtype: dns.rdatatype.RdataType,
+    rdata: str,
+    ttl: int = 300,
+) -> dns.rrset.RRset:
+    return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rdtype, rdata)
+
+
+def a(owner: str | dns.name.Name, address: str) -> dns.rrset.RRset:
+    return rrset(owner, dns.rdatatype.A, address)
+
+
 class AHandler(ResponseHandler):
     matcher = Qtype(dns.rdatatype.A)
 
     async def get_responses(
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
-        a_rrset = dns.rrset.from_text(
-            qctx.qname, 300, qctx.qclass, dns.rdatatype.A, ANS5.ip
-        )
-        qctx.response.answer.append(a_rrset)
+        qctx.response.answer.append(a(qctx.qname, ANS5.ip))
         yield DnsResponseSend(qctx.response)
 
 
