@@ -9,13 +9,11 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator
-
 import dns.rcode
 import dns.rdatatype
 
-from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
-from isctest.asyncserver.actions import ResponseDrop
+from isctest.asyncserver import AsyncDnsServer
+from isctest.asyncserver.handlers import IgnoreAllQueries
 from isctest.asyncserver.matchers import Qtype
 from isctest.template import ANS5
 
@@ -26,13 +24,8 @@ class Ns5FooAHandler(AHandler):
     address = ANS5.ip
 
 
-class IgnoreNsHandler(ResponseHandler):
+class IgnoreNsHandler(IgnoreAllQueries):
     matcher = Qtype(dns.rdatatype.NS)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[ResponseDrop, None]:
-        yield ResponseDrop()
 
 
 def main() -> None:
