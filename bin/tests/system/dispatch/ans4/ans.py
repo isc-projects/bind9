@@ -9,30 +9,18 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator
-
-from isctest.asyncserver import (
-    AsyncDnsServer,
-    DnsProtocol,
-    QueryContext,
-    ResponseHandler,
-)
-from isctest.asyncserver.actions import DnsResponseSend, ResponseDrop
+from isctest.asyncserver import AsyncDnsServer, DnsProtocol
+from isctest.asyncserver.handlers import IgnoreAllQueries
+from isctest.asyncserver.matchers import Protocol
 
 
-class TcpOnlyHandler(ResponseHandler):
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend | ResponseDrop, None]:
-        if qctx.protocol == DnsProtocol.TCP:
-            yield DnsResponseSend(qctx.response)
-        else:
-            yield ResponseDrop()
+class DropUdpHandler(IgnoreAllQueries):
+    matcher = Protocol(DnsProtocol.UDP)
 
 
 def main() -> None:
     server = AsyncDnsServer()
-    server.install_response_handlers(TcpOnlyHandler())
+    server.install_response_handlers(DropUdpHandler())
     server.run()
 
 
