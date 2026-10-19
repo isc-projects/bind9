@@ -9,10 +9,16 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
+from collections.abc import AsyncGenerator
+
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
+
+from isctest.asyncserver import QueryContext, ResponseHandler
+from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.matchers import Matcher, Qtype
 
 
 def rrset(
@@ -26,3 +32,14 @@ def rrset(
 
 def a(owner: str | dns.name.Name, address: str) -> dns.rrset.RRset:
     return rrset(owner, dns.rdatatype.A, address)
+
+
+class AHandler(ResponseHandler):
+    matcher: Matcher = Qtype(dns.rdatatype.A)
+    address: str
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.response.answer.append(a(qctx.qname, self.address))
+        yield DnsResponseSend(qctx.response)

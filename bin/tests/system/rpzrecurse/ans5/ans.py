@@ -15,21 +15,15 @@ import dns.rcode
 import dns.rdatatype
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
-from isctest.asyncserver.actions import DnsResponseSend, ResponseDrop
+from isctest.asyncserver.actions import ResponseDrop
 from isctest.asyncserver.matchers import Qtype
 from isctest.template import ANS5
 
-from ..rpzrecurse_ans import a
+from ..rpzrecurse_ans import AHandler
 
 
-class AHandler(ResponseHandler):
-    matcher = Qtype(dns.rdatatype.A)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        qctx.response.answer.append(a(qctx.qname, ANS5.ip))
-        yield DnsResponseSend(qctx.response)
+class Ns5FooAHandler(AHandler):
+    address = ANS5.ip
 
 
 class IgnoreNsHandler(ResponseHandler):
@@ -43,7 +37,10 @@ class IgnoreNsHandler(ResponseHandler):
 
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
-    server.install_response_handlers(AHandler(), IgnoreNsHandler())
+    server.install_response_handlers(
+        Ns5FooAHandler(),
+        IgnoreNsHandler(),
+    )
     server.run()
 
 
