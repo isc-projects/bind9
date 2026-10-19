@@ -40,7 +40,7 @@ class BadGoodDnameNsHandler(SingleResponseHandler):
     authoritative = True
 
 
-def _cname_rrsets(
+def cname_rrsets(
     qname: dns.name.Name | str,
 ) -> tuple[dns.rrset.RRset, dns.rrset.RRset]:
     return (
@@ -52,14 +52,14 @@ def _cname_rrsets(
 class Cname1Handler(SingleResponseHandler):
     matcher = Qname("cname1.example.com.")
     # Data for the "cname + other data / 1" test
-    answer = _cname_rrsets(matcher.qnames[0])
+    answer = cname_rrsets(matcher.qnames[0])
     authoritative = False
 
 
 class Cname2Handler(SingleResponseHandler):
     matcher = Qname("cname2.example.com.")
     # Data for the "cname + other data / 2" test: same RRs in opposite order
-    answer = tuple(reversed(_cname_rrsets(matcher.qnames[0])))
+    answer = tuple(reversed(cname_rrsets(matcher.qnames[0])))
     authoritative = False
 
 
