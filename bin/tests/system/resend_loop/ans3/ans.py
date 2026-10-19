@@ -98,11 +98,9 @@ class ExampleServfailHandler(SingleResponseHandler):
 
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
-    server.install_response_handlers(
-        RootNsHandler(),
-        BadCookieHandler(),
-        ExampleServfailHandler(),
-    )
+    server.install_response_handlers(RootNsHandler())
+    server.install_response_handlers(BadCookieHandler())
+    server.install_response_handlers(ExampleServfailHandler())
     server.run()
 
 
