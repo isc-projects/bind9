@@ -32,7 +32,7 @@ class TcpOnlyHandler(ResponseHandler):
 
 def main() -> None:
     server = AsyncDnsServer()
-    server.install_response_handler(TcpOnlyHandler())
+    server.install_response_handlers(TcpOnlyHandler())
     server.run()
 
 
