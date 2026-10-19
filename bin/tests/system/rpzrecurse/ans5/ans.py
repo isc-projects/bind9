@@ -20,7 +20,7 @@ from isctest.asyncserver.actions import DnsResponseSend, ResponseDrop
 from isctest.asyncserver.matchers import Qtype
 
 
-class ReplyA(ResponseHandler):
+class AHandler(ResponseHandler):
     matcher = Qtype(dns.rdatatype.A)
 
     async def get_responses(
@@ -33,7 +33,7 @@ class ReplyA(ResponseHandler):
         yield DnsResponseSend(qctx.response)
 
 
-class IgnoreNs(ResponseHandler):
+class IgnoreNsHandler(ResponseHandler):
     matcher = Qtype(dns.rdatatype.NS)
 
     async def get_responses(
@@ -44,7 +44,7 @@ class IgnoreNs(ResponseHandler):
 
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
-    server.install_response_handlers(ReplyA(), IgnoreNs())
+    server.install_response_handlers(AHandler(), IgnoreNsHandler())
     server.run()
 
 
