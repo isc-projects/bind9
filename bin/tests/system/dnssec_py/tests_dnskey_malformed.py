@@ -82,19 +82,22 @@ def bootstrap():
             deterministic=False,  # for OpenSSL<3.2.0 compat
         )
 
-    # force use of the malformed ZSKs for invalid-rrsig.dnskey-malformed;
-    # the record only has one invalid RRSIG signed with a malformed ZSK
-    invalid_rrset = zoneobj.get_rdataset("invalid-rrsig", "RRSIG", "A")
-    rr = invalid_rrset.pop()
-    invalid_rrset.add(create_malformed_rr(rr))
+        # force use of the malformed ZSKs for invalid-rrsig.dnskey-malformed;
+        # the record only has one invalid RRSIG signed with a malformed ZSK
+        invalid_rrsigs = txn.get("invalid-rrsig", "RRSIG", "A")
+        txn.replace(
+            "invalid-rrsig", invalid_rrsigs.ttl, create_malformed_rr(invalid_rrsigs[0])
+        )
 
-    # multiple-rrsigs.dnskey-malformed contains a lot of RRSIGs with the same
-    # invalid signature using a malformed key, and one valid RRSIG
-    multiple_rrset = zoneobj.get_rdataset("multiple-rrsigs", "RRSIG", "A")
-    rr = multiple_rrset.pop()
-    for i in range(99):
-        multiple_rrset.add(create_malformed_rr(rr, i))
-    multiple_rrset.add(rr)
+        # multiple-rrsigs.dnskey-malformed contains a lot of RRSIGs with the same
+        # invalid signature using a malformed key, and one valid RRSIG
+        multiple_rrsigs = txn.get("multiple-rrsigs", "RRSIG", "A")
+        for i in range(99):
+            txn.add(
+                "multiple-rrsigs",
+                multiple_rrsigs.ttl,
+                create_malformed_rr(multiple_rrsigs[0], i),
+            )
 
     zoneobj.to_file(zone.path_signed)
 

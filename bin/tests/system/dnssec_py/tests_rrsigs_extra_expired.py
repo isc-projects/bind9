@@ -47,11 +47,12 @@ def bootstrap():
     # sign zone with valid sigs
     zone.sign()
     valid = dns.zone.from_file(zone.path_signed, origin="rrsigs-extra-expired.")
-    rdataset = valid.find_rdataset("a", "RRSIG", "A")
 
     # add the expired RRSIGs for a.rrsigs-extra-expired
-    for rd in expired_rdata:
-        rdataset.add(rd)
+    with valid.writer() as txn:
+        ttl = txn.get("a", "RRSIG", "A").ttl
+        for rd in expired_rdata:
+            txn.add("a", ttl, rd)
     valid.to_file(zone.path_signed)
 
     root = configure_root([zone])
