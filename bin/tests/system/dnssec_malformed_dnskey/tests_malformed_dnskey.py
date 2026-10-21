@@ -68,20 +68,25 @@ def bootstrap():
             deterministic=False,  # for OpenSSL<3.2.0 compat
         )
 
-    # force use of the malformed ZSKs for dnssec verification
-    # malformed-dnskey.example. has only one invalid RRSIG and is only signed
-    # with malformed ZSKs
-    malformed_rrset = zone.get_rdataset("malformed-dnskey", "RRSIG", "A")
-    rr = malformed_rrset.pop()
-    malformed_rrset.add(create_malformed_rr(rr))
+        # force use of the malformed ZSKs for dnssec verification
+        # malformed-dnskey.example. has only one invalid RRSIG and is only signed
+        # with malformed ZSKs
+        malformed_rrsigs = txn.get("malformed-dnskey", "RRSIG", "A")
+        txn.replace(
+            "malformed-dnskey",
+            malformed_rrsigs.ttl,
+            create_malformed_rr(malformed_rrsigs[0]),
+        )
 
-    # multiple-rrsigs.example. contains a lot of RRSIGS with the same invalid
-    # signature using malformed RRSIG, and one valid RRSIG
-    multiple_rrset = zone.get_rdataset("multiple-rrsigs", "RRSIG", "A")
-    rr = multiple_rrset.pop()
-    for i in range(99):
-        multiple_rrset.add(create_malformed_rr(rr, i))
-    multiple_rrset.add(rr)
+        # multiple-rrsigs.example. contains a lot of RRSIGS with the same invalid
+        # signature using malformed RRSIG, and one valid RRSIG
+        multiple_rrsigs = txn.get("multiple-rrsigs", "RRSIG", "A")
+        for i in range(99):
+            txn.add(
+                "multiple-rrsigs",
+                multiple_rrsigs.ttl,
+                create_malformed_rr(multiple_rrsigs[0], i),
+            )
 
     zone.to_file("ns2/example.db.signed.malformed")
 
