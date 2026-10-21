@@ -20,6 +20,7 @@ import dns.opcode
 import dns.rcode
 import dns.rdataclass
 import dns.rdatatype
+import dns.rdtypes.ANY.KEY
 import dns.rdtypes.ANY.NSEC3
 import dns.rdtypes.ANY.OPT
 import dns.rdtypes.ANY.RRSIG
@@ -174,28 +175,19 @@ def nsec3_rr(
     )
 
 
-def key_rdata(
-    *,
-    flags: int,
-    protocol: int,
-    algorithm: int,
-    keydata: bytes,
-) -> bytes:
-    # No dns.rdtypes.ANY.KEY.KEY class, so construct the rdata manually
-    return wire(u16(flags), bytes([protocol, algorithm]), keydata)
-
-
 def key_rr(*, rdclass: dns.rdataclass.RdataClass) -> bytes:
     return rr(
         root(),
         dns.rdatatype.RdataType.KEY,
         rdclass,
-        rdata=key_rdata(
+        rdata=dns.rdtypes.ANY.KEY.KEY(
+            rdclass,
+            dns.rdatatype.RdataType.KEY,
             flags=0,
             protocol=0,
             algorithm=248,
-            keydata=b"\x00",
-        ),
+            key=b"\x00",
+        ).to_wire(),
     )
 
 
