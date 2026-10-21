@@ -95,7 +95,7 @@ def test_keepalive_timeout(named_port):
     # Keepalive is 7 seconds, so the third message should succeed.
     #
     msg = create_msg("example.", "A")
-    kopt = dns.edns.GenericOption(11, b"\x00")
+    kopt = dns.edns.GenericOption(dns.edns.OptionType.KEEPALIVE, b"\x00")
     msg.use_edns(edns=True, payload=4096, options=[kopt])
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
