@@ -17,7 +17,6 @@ restart.
 import concurrent.futures
 import os
 import socket
-import struct
 import time
 
 import dns.message
@@ -41,15 +40,6 @@ pytestmark = [
         ["ns1/K*", "ns1/_default.tsigkeys", "ns1/example.nil.db"]
     ),
 ]
-
-
-def read_exact(sock, count):
-    data = bytearray()
-    while len(data) < count:
-        chunk = sock.recv(count - len(data))
-        assert chunk
-        data.extend(chunk)
-    return bytes(data)
 
 
 def establish(ns1, monkeypatch):
@@ -85,19 +75,12 @@ def establish(ns1, monkeypatch):
         token,
     )
     query.additional.append(dns.rrset.from_rdata(name, 0, tkey))
-    wire = query.to_wire(prepend_length=True)
-    with socket.create_connection((ns1.ip, ns1.ports.dns), timeout=5) as sock:
-        sock.sendall(wire)
-        size = struct.unpack("!H", read_exact(sock, 2))[0]
-        response_wire = read_exact(sock, size)
-    response = dns.message.from_wire(response_wire, keyring=False)
+    keyring = {name: dns.tsig.Key(name, context, dns.tsig.GSS_TSIG)}
+    query.keyring = dns.tsig.GSSTSigAdapter(keyring)
+    response = dns.query.tcp(query, ns1.ip, port=ns1.ports.dns, timeout=5)
     assert response.rcode() == dns.rcode.NOERROR
     assert response.answer[0][0].error == 0
-    context.step(response.answer[0][0].key)
     assert context.complete
-    key = dns.tsig.Key(name, context, dns.tsig.GSS_TSIG)
-    keyring = {name: key}
-    dns.message.from_wire(response_wire, keyring=keyring)
     return keyring
 
 
