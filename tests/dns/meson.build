@@ -28,6 +28,7 @@ dns_tests = [
     'dst',
     'ede',
     'kasp',
+    'journal',
     'keymgr',
     'keytable',
     'master',
