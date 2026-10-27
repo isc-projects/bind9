@@ -466,23 +466,20 @@ cleanup:
 	return result;
 }
 
+/*
+ * Write one IXFR delta to the journal as a transaction that is complete
+ * in core but not yet durable.  The whole batch is made durable by one
+ * dns_journal_sync() in ixfr_apply(); a batch that fails is never synced
+ * and its transactions are discarded when the journal is destroyed.
+ */
 static isc_result_t
-ixfr_begin_transaction(dns_ixfr_t *ixfr) {
+ixfr_journal_writediff(dns_ixfr_t *ixfr, dns_diff_t *diff) {
 	isc_result_t result = ISC_R_SUCCESS;
 
 	if (ixfr->journal != NULL) {
 		CHECK(dns_journal_begin_transaction(ixfr->journal));
-	}
-cleanup:
-	return result;
-}
-
-static isc_result_t
-ixfr_end_transaction(dns_ixfr_t *ixfr) {
-	isc_result_t result = ISC_R_SUCCESS;
-	/* XXX enter ready-to-commit state here */
-	if (ixfr->journal != NULL) {
-		CHECK(dns_journal_commit(ixfr->journal));
+		CHECK(dns_journal_writediff(ixfr->journal, diff));
+		CHECK(dns_journal_commit_nosync(ixfr->journal));
 	}
 cleanup:
 	return result;
@@ -496,8 +493,6 @@ ixfr_apply_one(dns_xfrin_t *xfr, ixfr_apply_data_t *data) {
 	dns_rdatacallbacks_t callbacks;
 	dns_rdatacallbacks_init(&callbacks);
 
-	CHECK(ixfr_begin_transaction(&xfr->ixfr));
-
 	dns_db_beginupdate(xfr->db, xfr->ver, &callbacks);
 
 	CHECK(dns_diff_apply_with_callbacks(&data->diff, &callbacks));
@@ -506,9 +501,6 @@ ixfr_apply_one(dns_xfrin_t *xfr, ixfr_apply_data_t *data) {
 		if (result == ISC_R_SUCCESS && records > xfr->maxrecords) {
 			CLEANUP(DNS_R_TOOMANYRECORDS);
 		}
-	}
-	if (xfr->ixfr.journal != NULL) {
-		CHECK(dns_journal_writediff(xfr->ixfr.journal, &data->diff));
 	}
 	/*
 	 * At the moment, rdatacallbacks doesn't offer a way to inspect the
@@ -524,18 +516,19 @@ ixfr_apply_one(dns_xfrin_t *xfr, ixfr_apply_data_t *data) {
 		CHECK(dns_zone_verifydb(xfr->view, xfr->db, xfr->ver));
 	}
 
-	result = ixfr_end_transaction(&xfr->ixfr);
+	/*
+	 * Journal the delta only once it has been applied and verified, so
+	 * a rejected delta never reaches the journal.
+	 */
+	CHECK(ixfr_journal_writediff(&xfr->ixfr, &data->diff));
 
-	return result;
+	return ISC_R_SUCCESS;
 cleanup:
 	/*
 	 * For the reason stated above, dns_db_abortupdate must *commit* the
 	 * changes and rely on closeversion to clean them up.
 	 */
 	dns_db_abortupdate(xfr->db, &callbacks);
-
-	/* We need to end the transaction, but keep the previous error */
-	(void)ixfr_end_transaction(&xfr->ixfr);
 
 	return result;
 }
@@ -571,6 +564,16 @@ ixfr_apply(void *arg) {
 		/* We need to clear and free all data chunks */
 		dns_diff_clear(&data->diff);
 		isc_mem_put(xfr->mctx, data, sizeof(*data));
+	}
+
+	/*
+	 * Make the whole batch durable at once.  This runs on a worker
+	 * thread, before ixfr_apply_done() publishes the database version
+	 * on the loop, so the journal is on stable storage before the new
+	 * zone contents become visible.
+	 */
+	if (result == ISC_R_SUCCESS && xfr->ixfr.journal != NULL) {
+		result = dns_journal_sync(xfr->ixfr.journal);
 	}
 
 	return result;
