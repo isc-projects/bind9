@@ -102,7 +102,7 @@ static void
 unexpected_fetch_done(isc_task_t *task, isc_event_t *event) {
 	UNUSED(task);
 	UNUSED(event);
-	fail_msg("an RRSIG query must not create a fetch");
+	fail_msg("a rejected query must not create a fetch");
 }
 
 /* dns_resolver_createfetch rejects RRSIG */
@@ -125,6 +125,36 @@ ISC_RUN_TEST_IMPL(dns_resolver_rrsig_formerr) {
 	assert_int_equal(result, DNS_R_FORMERR);
 	assert_null(fetch);
 	assert_false(dns_rdataset_isassociated(&rdataset));
+
+	destroy_resolver(&resolver);
+}
+
+/* dns_resolver_createfetch refuses meta types */
+ISC_RUN_TEST_IMPL(dns_resolver_metatype_refused) {
+	dns_resolver_t *resolver = NULL;
+	dns_rdataset_t rdataset;
+	const dns_rdatatype_t types[] = {
+		dns_rdatatype_any,   dns_rdatatype_axfr,  dns_rdatatype_ixfr,
+		dns_rdatatype_maila, dns_rdatatype_mailb, dns_rdatatype_opt,
+		dns_rdatatype_tsig,  dns_rdatatype_tkey,
+	};
+
+	UNUSED(state);
+
+	mkres(&resolver);
+	dns_resolver_freeze(resolver);
+	dns_rdataset_init(&rdataset);
+
+	for (size_t i = 0; i < ARRAY_SIZE(types); i++) {
+		dns_fetch_t *fetch = NULL;
+		isc_result_t result = dns_resolver_createfetch(
+			resolver, dns_rootname, types[i], NULL, NULL, NULL,
+			NULL, 0, 0, 0, NULL, NULL, maintask,
+			unexpected_fetch_done, NULL, &rdataset, NULL, &fetch);
+		assert_int_equal(result, DNS_R_REFUSED);
+		assert_null(fetch);
+		assert_false(dns_rdataset_isassociated(&rdataset));
+	}
 
 	destroy_resolver(&resolver);
 }
@@ -220,6 +250,7 @@ ISC_TEST_LIST_START
 
 ISC_TEST_ENTRY_CUSTOM(dns_resolver_create, _setup, _teardown)
 ISC_TEST_ENTRY_CUSTOM(dns_resolver_rrsig_formerr, _setup, _teardown)
+ISC_TEST_ENTRY_CUSTOM(dns_resolver_metatype_refused, _setup, _teardown)
 ISC_TEST_ENTRY_CUSTOM(dns_resolver_gettimeout, _setup, _teardown)
 ISC_TEST_ENTRY_CUSTOM(dns_resolver_settimeout, _setup, _teardown)
 ISC_TEST_ENTRY_CUSTOM(dns_resolver_settimeout_default, _setup, _teardown)
