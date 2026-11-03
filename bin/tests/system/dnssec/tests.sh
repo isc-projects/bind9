@@ -1250,14 +1250,18 @@ n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
 
-echo_i "checking that validation of an ANY query works ($n)"
+echo_i "checking that an ANY query is refused by the resolver ($n)"
 ret=0
+# The authoritative server (ns2) answers ANY, while the resolver (ns4)
+# refuses the query.
 dig_with_opts +noauth foo.example. any @10.53.0.2 >dig.out.ns2.test$n || ret=1
-dig_with_opts +noauth foo.example. any @10.53.0.4 >dig.out.ns4.test$n || ret=1
-digcomp dig.out.ns2.test$n dig.out.ns4.test$n || ret=1
-grep "NOERROR" dig.out.ns4.test$n >/dev/null || ret=1
+dig_with_opts +noauth +rec foo.example. any @10.53.0.4 >dig.out.ns4.test$n || ret=1
+grep "NOERROR" dig.out.ns2.test$n >/dev/null || ret=1
 # 2 records in the zone, 1 NXT, 3 SIGs
-grep "ANSWER: 6" dig.out.ns4.test$n >/dev/null || ret=1
+grep "ANSWER: 6" dig.out.ns2.test$n >/dev/null || ret=1
+grep "status: REFUSED" dig.out.ns4.test$n >/dev/null || ret=1
+grep "ANSWER: 0" dig.out.ns4.test$n >/dev/null || ret=1
+grep "EDE: 21" dig.out.ns4.test$n >/dev/null || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
@@ -1292,28 +1296,31 @@ n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
 
-echo_i "checking that validation of an ANY query returning a CNAME works ($n)"
+echo_i "checking that an ANY query returning a CNAME is refused by the resolver ($n)"
 ret=0
+# The resolver does not even look the name up and refuses the query.
 dig_with_opts +noauth cname2.example. any @10.53.0.2 \
   >dig.out.ns2.test$n || ret=1
-dig_with_opts +noauth cname2.example. any @10.53.0.4 \
+dig_with_opts +noauth +rec cname2.example. any @10.53.0.4 \
   >dig.out.ns4.test$n || ret=1
-digcomp dig.out.ns2.test$n dig.out.ns4.test$n || ret=1
-grep "NOERROR" dig.out.ns4.test$n >/dev/null || ret=1
+grep "NOERROR" dig.out.ns2.test$n >/dev/null || ret=1
 # The CNAME, NXT, and their SIGs
-grep "ANSWER: 4" dig.out.ns4.test$n >/dev/null || ret=1
+grep "ANSWER: 4" dig.out.ns2.test$n >/dev/null || ret=1
+grep "status: REFUSED" dig.out.ns4.test$n >/dev/null || ret=1
+grep "ANSWER: 0" dig.out.ns4.test$n >/dev/null || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
 
-echo_i "checking that validation of an ANY query returning a DNAME works ($n)"
+echo_i "checking that an ANY query returning a DNAME is refused by the resolver ($n)"
 ret=0
 dig_with_opts +noauth foo.dname2.example. any @10.53.0.2 \
   >dig.out.ns2.test$n || ret=1
-dig_with_opts +noauth foo.dname2.example. any @10.53.0.4 \
+dig_with_opts +noauth +rec foo.dname2.example. any @10.53.0.4 \
   >dig.out.ns4.test$n || ret=1
-digcomp dig.out.ns2.test$n dig.out.ns4.test$n || ret=1
-grep "NOERROR" dig.out.ns4.test$n >/dev/null || ret=1
+grep "NOERROR" dig.out.ns2.test$n >/dev/null || ret=1
+grep "status: REFUSED" dig.out.ns4.test$n >/dev/null || ret=1
+grep "ANSWER: 0" dig.out.ns4.test$n >/dev/null || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))

@@ -10,6 +10,7 @@
 # information regarding copyright ownership.
 
 from dns import rcode, rdatatype
+from dns.edns import EDECode
 
 import pytest
 
@@ -75,6 +76,17 @@ def test_rrsig_query_formerr(transport, use_edns, dnssec):
             isctest.check.empty_answer(res)
             if use_edns:
                 isctest.check.ede(res, 30)
+
+
+def test_any_query_refused():
+    # a resolver refuses ANY queries with EDE 21 (Not Supported),
+    # with or without DNSSEC requested
+    for do in (False, True):
+        msg = isctest.query.create("foo.example", "ANY", dnssec=do)
+        res = isctest.query.tcp(msg, "10.53.0.4")
+        isctest.check.refused(res)
+        isctest.check.empty_answer(res)
+        isctest.check.ede(res, EDECode.NOT_SUPPORTED)
 
 
 def test_unknown_algorithms():
@@ -159,12 +171,14 @@ def test_cd_any(ns4):
     msg = isctest.query.create("a.secure.example", "AAAA", cd=1)
     isctest.query.tcp(msg, "10.53.0.4")
 
-    msg = isctest.query.create("a.secure.example", "ANY", cd=1)
+    # recursive ANY queries are refused; inspect the cache with
+    # non-recursive ones instead
+    msg = isctest.query.create("a.secure.example", "ANY", cd=1, rd=False)
     res = isctest.query.tcp(msg, "10.53.0.4")
     isctest.check.rr_count_eq(res.answer, 4)
     isctest.check.noadflag(res)
 
-    msg = isctest.query.create("a.secure.example", "ANY")
+    msg = isctest.query.create("a.secure.example", "ANY", rd=False)
     res = isctest.query.tcp(msg, "10.53.0.4")
     isctest.check.rr_count_eq(res.answer, 2)
     isctest.check.adflag(res)
