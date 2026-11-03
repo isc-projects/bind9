@@ -109,6 +109,7 @@ struct dig_lookup {
 					   message, with newline and tab */
 		ignore,
 		recurse,
+		recurse_set,
 		aaonly,
 		adflag,
 		cdflag,

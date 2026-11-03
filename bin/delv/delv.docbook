@@ -182,10 +182,10 @@
 	  <term><constant>type</constant></term>
 	  <listitem>
 	    <para>
-	      indicates what type of query is required &mdash;
-	      ANY, A, MX, etc.
-	      <parameter>type</parameter> can be any valid query
-	      type.  If no
+	      indicates the type to request &mdash;
+	      A, AAAA, MX, etc.
+	      <parameter>type</parameter> can be any valid DNS query
+	      type, excluding RRSIG and meta types such as ANY.  If no
 	      <parameter>type</parameter> argument is supplied,
 	      <command>delv</command> will perform a lookup for an
 	      A record.

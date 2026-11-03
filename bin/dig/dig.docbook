@@ -201,8 +201,8 @@
 	  <term><constant>type</constant></term>
 	  <listitem>
 	    <para>
-	      indicates what type of query is required &mdash;
-	      ANY, A, MX, SIG, etc.
+	      indicates the type to request &mdash;
+	      ANY, A, AAAA, MX, etc.
 	      <parameter>type</parameter> can be any valid query
 	      type.  If no
 	      <parameter>type</parameter> argument is supplied,
@@ -990,7 +990,9 @@
 	      Toggle the setting of the RD (recursion desired) bit
 	      in the query.  This bit is set by default, which means
 	      <command>dig</command> normally sends recursive
-	      queries.  Recursion is automatically disabled when
+	      queries, unless a type ANY query is requested, in which
+	      case the default is not to set it.
+	      Recursion is automatically disabled when
 	      using the <parameter>+nssearch</parameter> option, and
 	      when using <parameter>+trace</parameter> except for
 	      an initial recursive query to get the list of root
@@ -1127,9 +1129,10 @@
 	    <para>
 	      Use [do not use] TCP when querying name servers. The
 	      default behavior is to use UDP unless a type
-	      <literal>any</literal> or <literal>ixfr=N</literal>
-	      query is requested, in which case the default is TCP.
-	      AXFR queries always use TCP.
+	      ANY or <literal>ixfr=N</literal>
+	      query is requested.  AXFR queries always use TCP;
+	      ANY queries use TCP unless this is specifically
+	      overridden.
 	    </para>
 	  </listitem>
 	</varlistentry>

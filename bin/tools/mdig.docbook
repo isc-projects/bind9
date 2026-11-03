@@ -373,7 +373,8 @@
           <listitem>
             <para>
               Use [do not use] TCP when querying name servers. The
-              default behavior is to use UDP.
+              default behavior is to use UDP unless a type ANY query
+              is requested, in which case the default is TCP.
             </para>
           </listitem>
         </varlistentry>
@@ -601,7 +602,8 @@
               Toggle the setting of the RD (recursion desired) bit
               in the query.  This bit is set by default, which means
               <command>mdig</command> normally sends recursive
-              queries.
+              queries, unless a type ANY query is requested, in which
+              case the default is not to set it.
             </para>
           </listitem>
         </varlistentry>

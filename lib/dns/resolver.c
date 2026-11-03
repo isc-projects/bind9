@@ -4328,6 +4328,7 @@ fctx_create(dns_resolver_t *res, dns_name_t *name, dns_rdatatype_t type,
 	 */
 	REQUIRE(fctxp != NULL && *fctxp == NULL);
 	REQUIRE(type != dns_rdatatype_rrsig);
+	REQUIRE(!dns_rdatatype_ismeta(type));
 
 	mctx = res->buckets[bucketnum].mctx;
 	fctx = isc_mem_get(mctx, sizeof(*fctx));
@@ -7234,13 +7235,9 @@ answer_response(resquery_t *query,  dns_message_t *message) {
 			     rdataset != NULL;
 			     rdataset = ISC_LIST_NEXT(rdataset, link))
 			{
-				if (rdataset->type == type ||
-				    type == dns_rdatatype_any)
-				{
+				if (rdataset->type == type) {
 					aname = name;
-					if (type != dns_rdatatype_any) {
-						ardataset = rdataset;
-					}
+					ardataset = rdataset;
 					break;
 				}
 				if (rdataset->type == dns_rdatatype_cname) {
@@ -7307,42 +7304,7 @@ answer_response(resquery_t *query,  dns_message_t *message) {
 	aa = (message->flags & DNS_MESSAGEFLAG_AA);
 	trust = aa ? dns_trust_authanswer : dns_trust_answer;
 
-	if (aname != NULL && type == dns_rdatatype_any) {
-		for (rdataset = ISC_LIST_HEAD(aname->list);
-		     rdataset != NULL;
-		     rdataset = ISC_LIST_NEXT(rdataset, link))
-		{
-			dns_chkarg_t chkarg = { 0 };
-			if (!validinanswer(rdataset, fctx)) {
-				return (DNS_R_FORMERR);
-			}
-			if ((rdataset->type == dns_rdatatype_a ||
-			     rdataset->type == dns_rdatatype_aaaa) &&
-			    !is_answeraddress_allowed(view, aname, rdataset))
-			{
-				return (DNS_R_SERVFAIL);
-			}
-			if ((rdataset->type == dns_rdatatype_cname ||
-			     rdataset->type == dns_rdatatype_dname) &&
-			     !is_answertarget_allowed(fctx, qname, aname,
-						      rdataset, NULL))
-			{
-				return (DNS_R_SERVFAIL);
-			}
-			aname->attributes |= DNS_NAMEATTR_CACHE;
-			aname->attributes |= DNS_NAMEATTR_ANSWER;
-			rdataset->attributes |= DNS_RDATASETATTR_ANSWER;
-			rdataset->attributes |= DNS_RDATASETATTR_CACHE;
-			rdataset->trust = trust;
-			rdataset->attributes &= ~DNS_RDATASETATTR_CHASE;
-			chkarg.fctx = fctx;
-			chkarg.rmessage = message;
-			chkarg.ns_name = ns_name;
-			(void)dns_rdataset_additionaldata(rdataset,
-							  check_related,
-							  &chkarg, 0);
-		}
-	} else if (aname != NULL) {
+	if (aname != NULL) {
 		dns_chkarg_t chkarg = { 0 };
 		if (!validinanswer(ardataset, fctx))
 			return (DNS_R_FORMERR);
@@ -7354,7 +7316,6 @@ answer_response(resquery_t *query,  dns_message_t *message) {
 		if ((ardataset->type == dns_rdatatype_cname ||
 		     ardataset->type == dns_rdatatype_dname) &&
 		    type != ardataset->type &&
-		    type != dns_rdatatype_any &&
 		    !is_answertarget_allowed(fctx, qname, aname, ardataset,
 					      NULL))
 		{
@@ -9826,6 +9787,10 @@ dns_resolver_createfetch3(dns_resolver_t *res, dns_name_t *name,
 
 	if (type == dns_rdatatype_rrsig) {
 		return (DNS_R_FORMERR);
+	}
+
+	if (dns_rdatatype_ismeta(type)) {
+		return (DNS_R_REFUSED);
 	}
 
 	log_fetch(name, type);
