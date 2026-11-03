@@ -88,9 +88,9 @@ where:
    is the name of the resource record that is to be looked up.
 
 ``type``
-   indicates what type of query is required - ANY, A, MX, SIG, etc.
-   ``type`` can be any valid query type. If no ``type`` argument is
-   supplied, ``dig`` performs a lookup for an A record.
+   indicates the type to request - ANY, A, AAAA, MX, etc.  ``type`` can be
+   any valid query type. If no ``type`` argument is supplied,
+   ``dig`` performs a lookup for an A record.
 
 Options
 ~~~~~~~
@@ -435,8 +435,9 @@ abbreviation is unambiguous; for example, ``+cd`` is equivalent to
 ``+[no]recurse``
    This option toggles the setting of the RD (recursion desired) bit in the query.
    This bit is set by default, which means ``dig`` normally sends
-   recursive queries. Recursion is automatically disabled when the
-   ``+nssearch`` or ``+trace`` query option is used.
+   recursive queries, unless a type ANY query is requested, in which
+   case the default is not to set it. Recursion is automatically disabled
+   when the ``+nssearch`` or ``+trace`` query option is used.
 
 ``+retry=T``
    This option sets the number of times to retry UDP and TCP queries to server to ``T``
@@ -496,10 +497,11 @@ abbreviation is unambiguous; for example, ``+cd`` is equivalent to
 
 ``+[no]tcp``
    This option uses [or does not use] TCP when querying name servers.
-   The default behavior is to use UDP unless a type ``any`` or
-   ``ixfr=N`` query is requested, in which case the default is TCP.
-   AXFR queries always use TCP. To prevent retry over TCP when TC=1
-   is returned from a UDP query, use ``+ignore``.
+   The default behavior is to use UDP unless a type ANY or
+   ``ixfr=N`` query is requested.  AXFR queries always use TCP;
+   ANY queries use TCP unless this is specifically overridden. To
+   prevent retry over TCP when TC=1 is returned from a UDP query,
+   use ``+ignore``.
 
 ``+timeout=T``
    This option sets the timeout for a query to ``T`` seconds. The default timeout is

@@ -173,8 +173,9 @@ The global query options are:
    multiline mode is active.
 
 ``+[no]tcp``
-   This option uses [or does not use] TCP when querying name servers. The default behavior
-   is to use UDP.
+   This option uses [or does not use] TCP when querying name servers. The
+   default behavior is to use UDP unless a type ANY query is requested, in
+   which case the default is TCP.
 
 ``+[no]ttlid``
    This option displays [or does not display] the TTL when printing the record.
@@ -274,7 +275,8 @@ The local query options are:
 ``+[no]recurse``
    This toggles the setting of the RD (recursion desired) bit in the query.
    This bit is set by default, which means ``mdig`` normally sends
-   recursive queries.
+   recursive queries, unless a type ANY query is requested, in which
+   case the default is not to set it.
 
 ``+retry=T``
    This sets the number of times to retry UDP queries to server to ``T``

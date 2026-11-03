@@ -101,8 +101,8 @@ struct dig_lookup {
 		identify, /*%< Append an "on server <foo>" message */
 		identify_previous_line, /*% Prepend a "Nameserver <foo>:"
 					 * message, with newline and tab */
-		ignore, recurse, aaonly, adflag, cdflag, raflag, tcflag, zflag,
-		trace,	    /*% dig +trace */
+		ignore, recurse, recurse_set, aaonly, adflag, cdflag, raflag,
+		tcflag, zflag, trace, /*% dig +trace */
 		trace_root, /*% initial query for either +trace or +nssearch
 			     * */
 		tcp_mode, tcp_mode_set, comments, stats, section_question,

@@ -160,6 +160,26 @@ for ns in 2 4 5; do
   n=$((n + 1))
   if [ $ret != 0 ]; then echo_i "failed"; fi
   status=$((status + ret))
+
+  echo_i "check non-recursive ANY query for a nonexistent name (synth-from-dnssec ${description};) ($n)"
+  ret=0
+  nextpart ns1/named.run >/dev/null
+  dig_with_opts +norec c.example. @10.53.0.${ns} any >dig.out.ns${ns}.test$n || ret=1
+  grep "ANSWER: 0," dig.out.ns${ns}.test$n >/dev/null || ret=1
+  if [ ${synth} = yes ]; then
+    # the cached NSEC proves that the name does not exist
+    grep "status: NXDOMAIN," dig.out.ns${ns}.test$n >/dev/null || ret=1
+    grep "example.*IN.SOA" dig.out.ns${ns}.test$n >/dev/null || ret=1
+    grep "example.*3600.IN.SOA" dig.out.ns${ns}.test$n >/dev/null && ret=1
+  else
+    # nothing is cached for the name and nothing can be synthesized
+    grep "status: NXDOMAIN," dig.out.ns${ns}.test$n >/dev/null && ret=1
+  fi
+  # either way the cache is only inspected, nothing is sent upstream
+  nextpart ns1/named.run | grep c.example/ >/dev/null && ret=1
+  n=$((n + 1))
+  if [ $ret != 0 ]; then echo_i "failed"; fi
+  status=$((status + ret))
 done
 
 echo_i "check redirect response (+dnssec) (synth-from-dnssec <default>;) ($n)"
