@@ -2017,8 +2017,7 @@ ret=0
   cd signer || exit 1
   TZ=UTC $SIGNER -O full -f signer.out.9 -S -N date -o example example2.db >/dev/null
 ) || ret=1
-# shellcheck disable=SC2016
-now=$(TZ=UTC $PERL -e '@lt=localtime(); printf "%.4d%0.2d%0.2d00\n",$lt[5]+1900,$lt[4]+1,$lt[3];')
+now=$(date -u +%Y%m%d00)
 serial=$(awk '/^;/ { next; } $4 == "SOA" { print $7 }' signer/signer.out.9)
 [ "$now" -eq "$serial" ] || ret=1
 n=$((n + 1))
@@ -3361,9 +3360,10 @@ time=$(awk 'BEGIN { m["Jan"] = "01"; m["Feb"] = "02"; m["Mar"] = "03";
 		   m["Oct"] = "10"; m["Nov"] = "11"; m["Dec"] = "12";}
 	 /next resign time:/ { printf "%d%s%02d%s\n", $7, m[$6], $5, $8 }' rndc.out.ns3.test$n | sed 's/://g')
 dig_with_opts +noall +answer "$qname" "$qtype" @10.53.0.3 >dig.out.test$n
-expire=$(awk '$4 == "RRSIG" { print $9 }' dig.out.test$n)
-inception=$(awk '$4 == "RRSIG" { print $10 }' dig.out.test$n)
-$PERL -e 'exit(0) if ("'"$time"'" lt "'"$expire"'" && "'"$time"'" gt "'"$inception"'"); exit(1);' || ret=1
+expire=$(awk '$4 == "RRSIG" { print $9; exit }' dig.out.test$n)
+inception=$(awk '$4 == "RRSIG" { print $10; exit }' dig.out.test$n)
+[ "$time" -lt "$expire" ] || ret=1
+[ "$time" -gt "$inception" ] || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
