@@ -55,15 +55,20 @@ showprivate() {
   echo "-- $* --"
   dig_with_opts +nodnssec +short "@$2" -t type65534 "$1" | cut -f3 -d' ' \
     | while read -r record; do
-      # shellcheck disable=SC2016
-      $PERL -e 'my $rdata = pack("H*", @ARGV[0]);
-                die "invalid record" unless length($rdata) == 5;
-                my ($alg, $key, $remove, $complete) = unpack("CnCC", $rdata);
-                my $action = "signing";
-                $action = "removing" if $remove;
-                my $state = " (incomplete)";
-                $state = " (complete)" if $complete;
-                print ("$action: alg: $alg, key: $key$state\n");' "$record"
+      $PYTHON - "$record" <<'EOF'
+import struct
+import sys
+
+rdata = bytes.fromhex(sys.argv[1])
+if len(rdata) != 5:
+    sys.exit(f"invalid signing record: {len(rdata)} bytes (expected 5)")
+
+alg, keyid, remove, complete = struct.unpack_from(">BHBB", rdata)
+
+action = "removing" if remove else "signing"
+state = "complete" if complete else "incomplete"
+print(f"{action}: alg: {alg}, key: {keyid} ({state})")
+EOF
     done
 }
 
