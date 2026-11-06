@@ -2686,16 +2686,17 @@ ts_with_zone="$ts $(date +%z)"
 echo "ts=$ts" >rndc.out.ns4.test$n.2
 echo "ts_with_zone=$ts_with_zone" >>rndc.out.ns4.test$n.2
 echo "added=$added" >>rndc.out.ns4.test$n.2
-if $PERL -e 'use Time::Piece; use Time::Seconds;' 2>/dev/null; then
-  # ntadiff.pl computes $ts_with_zone - ($added + 1week)
-  d=$($PERL ./ntadiff.pl "$ts_with_zone" "$added")
-  echo "d=$d" >>rndc.out.ns4.test$n.2
-  # diff from $added(now) + 1week to the clamped NTA lifetime should be
-  # less than a few seconds (handle daylight saving changes by adding 3600).
-  [ "$d" -lt 3610 ] || ret=1
-else
-  echo_i "skipped ntadiff test; install PERL module Time::Piece"
-fi
+d=$($PYTHON -c '
+import datetime
+import sys
+
+expiry = datetime.datetime.strptime(sys.argv[1], "%d-%b-%Y %H:%M:%S.000 %z")
+print(abs(int(expiry.timestamp()) - (int(sys.argv[2]) + 7 * 86400)))
+' "$ts_with_zone" "$added")
+echo "d=$d" >>rndc.out.ns4.test$n.2
+# diff from $added(now) + 1week to the clamped NTA lifetime should be
+# less than a few seconds (handle daylight saving changes by adding 3600).
+[ "$d" -lt 3610 ] || ret=1
 
 echo_i "testing 'rndc nta' lifetime clamping"
 rndccmd 10.53.0.4 nta -d | grep ": permanent" >rndc.out.ns4.test$n.1 2>/dev/null
