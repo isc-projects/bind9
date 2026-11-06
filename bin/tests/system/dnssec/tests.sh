@@ -2746,22 +2746,20 @@ status=$((status + ret))
 
 echo_i "completed NTA tests"
 
-# Run a minimal update test if possible.  This is really just
-# a regression test for RT #2399; more tests should be added.
-
-if $PERL -e 'use Net::DNS;' 2>/dev/null; then
-  echo_i "running DNSSEC update test"
-  ret=0
-  {
-    output=$($PERL dnssec_update_test.pl -s 10.53.0.3 -p "$PORT" dynamic.example.)
-    rc=$?
-  } || true
-  test "$rc" -eq 0 || ret=1
-  echo "$output" | cat_i
-  [ $ret -eq 1 ] && status=1
-else
-  echo_i "The DNSSEC update test requires the Net::DNS library." >&2
-fi
+# regression test for RT #2399
+n=$((n + 1))
+echo_i "checking adding and deleting a name in a signed zone ($n)"
+ret=0
+$NSUPDATE <<END >nsupdate.out.test$n 2>&1 || ret=1
+server 10.53.0.3 ${PORT}
+zone dynamic.example.
+update add a.dynamic.example. 300 A 73.80.65.49
+send
+update delete a.dynamic.example.
+send
+END
+test "$ret" -eq 0 || echo_i "failed"
+status=$((status + ret))
 
 n=$((n + 1))
 echo_i "checking managed key maintenance has not started yet ($n)"
