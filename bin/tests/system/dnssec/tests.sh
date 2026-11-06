@@ -114,6 +114,12 @@ check_secroots_layout() {
 	     { empty=0 }' $1 || return $?
 }
 
+# sleep until the given time (seconds since the epoch)
+sleep_until() {
+  delay=$(($1 - $(date +%s)))
+  [ "$delay" -le 0 ] || sleep "$delay"
+}
+
 # Check the example. domain
 
 echo_i "checking that zone transfer worked ($n)"
@@ -2310,8 +2316,7 @@ rndc_reload ns4 10.53.0.4
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n.2
 lines=$(wc -l <rndc.out.ns4.test$n.2)
 [ "$lines" -eq 5 ] || ret=1
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if [ "$ret" -ne 0 ]; then echo_i "failed - adding NTA's failed"; fi
 status=$((status + ret))
@@ -2353,8 +2358,7 @@ echo_i "waiting for NTA rechecks/expirations"
 # fakenode.secure.example should both be lifted, but badds.example
 # should still be going.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay =  '"$start"' + 10 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 10))
 dig_with_opts b.secure.example. a @10.53.0.4 >dig.out.ns4.test$n.8 || ret=1
 grep "status: SERVFAIL" dig.out.ns4.test$n.8 >/dev/null && ret=1
 grep "flags:[^;]* ad[^;]*;" dig.out.ns4.test$n.8 >/dev/null || ret=1
@@ -2374,8 +2378,7 @@ ret=0
 # it should still be NTA'd, but badds.example used the default
 # lifetime of 12s, so it should revert to SERVFAIL now.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 13 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 13))
 # check nta table
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n._11
 lines=$(grep -c " expiry " rndc.out.ns4.test$n._11 || true)
@@ -2398,8 +2401,7 @@ ret=0
 #
 # at t=21, all the NTAs should have expired.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 21 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 21))
 # check correct behavior after bogus.example expiry
 dig_with_opts d.secure.example. a @10.53.0.4 >dig.out.ns4.test$n.14 || ret=1
 grep "status: SERVFAIL" dig.out.ns4.test$n.14 >/dev/null && ret=1
@@ -2477,8 +2479,7 @@ rndccmd 10.53.0.4 nta -f -l 10s badds.example 2>&1 | sed 's/^/ns4 /' | cat_i
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n.2
 lines=$(grep -c " expiry " rndc.out.ns4.test$n.2 || true)
 [ "$lines" -eq 2 ] || ret=1
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if [ "$ret" -ne 0 ]; then echo_i "failed - NTA persistence: adding NTA's failed"; fi
 status=$((status + ret))
@@ -2493,8 +2494,7 @@ rm -f ns4/named.pid
 # (lifetime=10s) would have expired, and then restart ns4.
 #
 echo_i "waiting till 14s have passed since NTAs were added before restarting ns4"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 14 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 14))
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2559,8 +2559,7 @@ sleep 4
 #
 future="$(($(date +%Y) + 20))0101010000"
 echo "secure.example. regular $future" >ns4/_default.nta
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2574,8 +2573,7 @@ fi
 # nta-recheck is configured as 9s, so at t=12 the NTAs for
 # secure.example. should be lifted as it is not a forced NTA.
 echo_i "waiting till 12s have passed after ns4 was restarted"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 12 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 12))
 
 # secure.example. should now return an AD=1 answer (still validates) as
 # the NTA has been lifted.
@@ -2616,7 +2614,7 @@ sleep 4
 # _default.nta file with the forced attribute and some future timestamp.
 #
 echo "secure.example. forced $future" >ns4/_default.nta
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2630,8 +2628,7 @@ fi
 # nta-recheck is configured as 9s, but even at t=12 the NTAs for
 # secure.example. should not be lifted as it is a forced NTA.
 echo_i "waiting till 12s have passed after ns4 was restarted"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 12 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 12))
 
 # secure.example. should now return an AD=0 answer (non-authenticated)
 # as the NTA is still there.
@@ -2664,7 +2661,7 @@ sleep 4
 # _default.nta file with a lifetime well into the future.
 #
 echo "secure.example. forced $future" >ns4/_default.nta
-added=$($PERL -e 'print time()."\n";')
+added=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -4490,7 +4487,12 @@ echo_i "checking signatures-validity second field hours vs days ($n)"
 ret=0
 # zone configured with 'signatures-validity 500d; signatures-refresh 1d'
 # 499 days in the future w/ a 20 minute runtime to now allowance
-min=$(TZ=UTC $PERL -e '@lt=localtime(time() + 499*3600*24 - 20*60); printf "%.4d%0.2d%0.2d%0.2d%0.2d%0.2d\n",$lt[5]+1900,$lt[4]+1,$lt[3],$lt[2],$lt[1],$lt[0];')
+min=$($PYTHON -c '
+import time
+
+min_expiry = time.time() + 499 * 86400 - 20 * 60
+print(time.strftime("%Y%m%d%H%M%S", time.gmtime(min_expiry)))
+')
 dig_with_opts @10.53.0.2 hours-vs-days AXFR >dig.out.ns2.test$n
 awk -v min=$min '$4 == "RRSIG" { if ($9 < min) { exit(1); } }' dig.out.ns2.test$n || ret=1
 n=$((n + 1))
