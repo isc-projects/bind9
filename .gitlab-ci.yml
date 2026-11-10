@@ -1538,35 +1538,32 @@ unit:gcc:tarball:
 
 docker-image:
   stage: build
-  image: public.ecr.aws/docker/library/docker:latest
-  services:
-    - name: public.ecr.aws/docker/library/docker:dind
-      alias: docker
+  image: quay.io/buildah/stable:latest
+  <<: *linux_amd64
   variables:
     # This job needs no BIND 9 source, only the tarball-create artifact.
     GIT_STRATEGY: none
-    # Talk to the dind service over plain TCP rather than TLS.
-    DOCKER_TLS_CERTDIR: ""
+    # Build without a daemon and without a privileged runner: "chroot"
+    # isolation and the "vfs" storage driver need neither nested container
+    # runtimes nor /dev/fuse.
+    BUILDAH_ISOLATION: chroot
+    STORAGE_DRIVER: vfs
   script:
     - VERSION="$(basename build/meson-dist/bind-*.tar.xz .tar.xz)"
     - VERSION="${VERSION#bind-}"
     # Build the image from the bind9-docker branch matching this source tree,
     # replacing the release tarball it normally downloads with the one built
     # from this source tree.
-    - docker build
+    - buildah build
       --build-arg "BIND9_VERSION=${VERSION}"
       --build-context "tarball=build/meson-dist"
       --tag "bind9:${VERSION}"
       "https://gitlab.isc.org/isc-projects/bind9-docker.git#v${VERSION%.*}"
-    - docker run --rm "bind9:${VERSION}" -V
+    - CONTAINER="$(buildah from "bind9:${VERSION}")"
+    - buildah run "${CONTAINER}" -- named -V
   needs:
     - job: tarball-create
       artifacts: true
-  tags:
-    - docker
-    - linux
-    - amd64
-    - runner-manager
   rules:
     - *rule_mr_manual
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $REBASE_ONLY != "1"'
