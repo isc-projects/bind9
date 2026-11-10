@@ -1555,6 +1555,7 @@ docker-image:
     # replacing the release tarball it normally downloads with the one built
     # from this source tree.
     - buildah build
+      --format docker
       --build-arg "BIND9_VERSION=${VERSION}"
       --build-context "tarball=build/meson-dist"
       --tag "bind9:${VERSION}"
