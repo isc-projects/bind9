@@ -7135,6 +7135,23 @@ query_find(ns_client_t *client, dns_fetchevent_t *event, dns_rdatatype_t qtype)
 		goto cleanup;
 	}
 
+	/*
+	 * ANY queries are only answered to clients whose address is known
+	 * not to be spoofed, that is over TCP (RFC 8482, Section 4.4) or
+	 * with a valid server cookie: otherwise the response is empty and
+	 * truncated, whatever the answer would be, so that ANY queries
+	 * cannot be used to reflect and amplify traffic towards a spoofed
+	 * address.
+	 */
+	if (!TCP(client) && qtype == dns_rdatatype_any &&
+	    !HAVECOOKIE(client))
+	{
+		client->message->flags &= ~DNS_MESSAGEFLAG_AA;
+		client->message->flags &= ~DNS_MESSAGEFLAG_AD;
+		client->message->flags |= DNS_MESSAGEFLAG_TC;
+		goto cleanup;
+	}
+
 	if (client->view->checknames &&
 	    !dns_rdata_checkowner(client->query.qname,
 				  client->message->rdclass,
