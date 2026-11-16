@@ -5617,6 +5617,23 @@ ns__query_start(query_ctx_t *qctx) {
 		return ns_query_done(qctx);
 	}
 
+	/*
+	 * ANY queries are only answered to clients whose address is known
+	 * not to be spoofed, that is over TCP (RFC 8482, Section 4.4) or
+	 * with a valid server cookie: otherwise the response is empty and
+	 * truncated, whatever the answer would be, so that ANY queries
+	 * cannot be used to reflect and amplify traffic towards a spoofed
+	 * address.
+	 */
+	if (!TCP(qctx->client) && qctx->qtype == dns_rdatatype_any &&
+	    !HAVECOOKIE(qctx->client))
+	{
+		qctx->client->message->flags &= ~DNS_MESSAGEFLAG_AA;
+		qctx->client->message->flags &= ~DNS_MESSAGEFLAG_AD;
+		qctx->client->message->flags |= DNS_MESSAGEFLAG_TC;
+		return ns_query_done(qctx);
+	}
+
 	if (qctx->view->checknames &&
 	    !dns_rdata_checkowner(qctx->client->query.qname,
 				  qctx->client->message->rdclass, qctx->qtype,
