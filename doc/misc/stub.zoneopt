@@ -1,7 +1,7 @@
 zone <string> [ <class> ] {
 	type stub;
 	allow-query { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
+	allow-query-on { <address_match_element>; ... }; // deprecated
 	check-names ( fail | warn | ignore );
 	database <string>;
 	dialup ( notify | notify-passive | passive | refresh | <boolean> ); // deprecated

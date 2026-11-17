@@ -1,7 +1,7 @@
 zone <string> [ <class> ] {
 	type redirect;
 	allow-query { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
+	allow-query-on { <address_match_element>; ... }; // deprecated
 	dlz <string>;
 	file <quoted_string>;
 	masterfile-format ( raw | text );
