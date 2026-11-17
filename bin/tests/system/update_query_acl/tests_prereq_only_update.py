@@ -15,10 +15,9 @@ Regression test for GL#6216: prerequisite-only UPDATEs honour the query ACLs.
 An UPDATE carrying only prerequisites is answered with NXDOMAIN, YXDOMAIN,
 NXRRSET, or YXRRSET, revealing whether a name, RRset, or RDATA exists.  It
 must therefore be refused wherever an ordinary query would be, by
-allow-query and by allow-query-on alike.  This must hold for an
-inline-signed zone too, although named processes its UPDATEs on the raw
-zone loaded from the file rather than on the signed zone it serves and
-configures the ACLs on.
+allow-query alike.  This must hold for an inline-signed zone too, although
+named processes its UPDATEs on the raw zone loaded from the file rather than
+on the signed zone it serves and configures the ACLs on.
 
 With update-policy, an unsigned UPDATE over TCP gets as far as the
 prerequisite checks, as its empty update section gives the policy
@@ -31,7 +30,7 @@ import dns.rcode
 import dns.update
 import pytest
 
-from isctest.template import NS1, NS2
+from isctest.template import NS1
 from isctest.zone import Zone
 
 import isctest
@@ -39,12 +38,6 @@ import isctest
 pytestmark = pytest.mark.extra_artifacts(["ns*/K*"])
 
 ZONES = ["inline", "plain"]
-
-# The ACL that refuses ordinary queries for the zones of each server.
-SERVERS = {
-    "allow-query": "ns1",
-    "allow-query-on": "ns2",
-}
 
 # None of these prerequisites is satisfied by the zone content, so that a
 # response which did evaluate them names the check that failed rather than
@@ -74,18 +67,12 @@ PREREQUISITES = [
 
 
 def bootstrap():
-    for ns in (NS1, NS2):
-        for name in ZONES:
-            Zone(name, ns).configure()
-
-
-@pytest.fixture(name="server", params=SERVERS.keys())
-def server_fixture(request, servers):
-    return servers[SERVERS[request.param]]
+    for name in ZONES:
+        Zone(name, NS1).configure()
 
 
 @pytest.mark.parametrize("zone", ZONES)
-def test_query_refused(server, zone):
+def test_query_refused(ns1, zone):
     """
     Sanity check: an ordinary query for the zone content is refused.
 
@@ -93,31 +80,17 @@ def test_query_refused(server, zone):
     until the query ACL answers rather than a not-yet-loaded database.
     """
     msg = isctest.query.create(f"a.{zone}.", "A")
-    response = isctest.query.tcp(msg, server.ip, expected_rcode=dns.rcode.REFUSED)
+    response = isctest.query.tcp(msg, ns1.ip, expected_rcode=dns.rcode.REFUSED)
     isctest.check.refused(response)
-
-
-@pytest.mark.parametrize("zone", ZONES)
-def test_query_answered_on_loopback(ns2, zone):
-    """
-    Sanity check: ns2 does answer the same query on the local address that
-    its allow-query-on permits.
-    """
-    msg = isctest.query.create(f"a.{zone}.", "A")
-    response = isctest.query.tcp(
-        msg, "127.0.0.1", ns2.ports.dns, expected_rcode=dns.rcode.NOERROR
-    )
-    isctest.check.noerror(response)
-    isctest.check.has_answer(response)
 
 
 @pytest.mark.parametrize("prerequisite", PREREQUISITES)
 @pytest.mark.parametrize("zone", ZONES)
-def test_prerequisite_only_update_refused(server, zone, prerequisite):
+def test_prerequisite_only_update_refused(ns1, zone, prerequisite):
     """
     An unsigned prerequisite-only UPDATE must reveal no more than a query.
     """
     update = dns.update.UpdateMessage(zone)
     prerequisite(update, zone)
-    response = isctest.query.tcp(update, server.ip)
+    response = isctest.query.tcp(update, ns1.ip)
     isctest.check.refused(response)

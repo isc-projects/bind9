@@ -1802,9 +1802,6 @@ dns64_reverse(dns_view_t *view, isc_mem_t *mctx, isc_netaddr_t *na,
 	if (view->queryacl != NULL) {
 		dns_zone_setqueryacl(zone, view->queryacl);
 	}
-	if (view->queryonacl != NULL) {
-		dns_zone_setqueryonacl(zone, view->queryonacl);
-	}
 	dns_zone_setcheckdstype(zone, dns_checkdstype_no);
 	dns_zone_setnotifytype(zone, dns_rdatatype_soa, dns_notifytype_no);
 	dns_zone_setnotifytype(zone, dns_rdatatype_cds, dns_notifytype_no);
@@ -3189,11 +3186,6 @@ create_empty_zone(dns_zone_t *pzone, dns_name_t *name, dns_view_t *view,
 	} else {
 		dns_zone_clearqueryacl(zone);
 	}
-	if (view->queryonacl != NULL) {
-		dns_zone_setqueryonacl(zone, view->queryonacl);
-	} else {
-		dns_zone_clearqueryonacl(zone);
-	}
 	dns_zone_clearupdateacl(zone);
 	if (view->transferacl != NULL) {
 		dns_zone_setxfracl(zone, view->transferacl);
@@ -3293,11 +3285,6 @@ create_ipv4only_zone(dns_zone_t *pzone, dns_view_t *view,
 		dns_zone_setqueryacl(zone, view->queryacl);
 	} else {
 		dns_zone_clearqueryacl(zone);
-	}
-	if (view->queryonacl != NULL) {
-		dns_zone_setqueryonacl(zone, view->queryonacl);
-	} else {
-		dns_zone_clearqueryonacl(zone);
 	}
 	dns_zone_setview(zone, view);
 	CHECK(dns_view_addzone(view, zone));
@@ -4825,31 +4812,19 @@ configure_view(dns_view_t *view, dns_viewlist_t *viewlist, cfg_obj_t *config,
 
 	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ALLOW_QUERY, NULL,
 				 aclctx, isc_g_mctx, &view->queryacl));
-	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ALLOW_QUERY_ON,
-				 NULL, aclctx, isc_g_mctx, &view->queryonacl));
 
 	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ALLOW_QUERY_CACHE,
 				 NULL, aclctx, isc_g_mctx, &view->cacheacl));
-	CHECK(configure_view_acl(vconfig, config,
-				 CFG_CLAUSE_ALLOW_QUERY_CACHE_ON, NULL, aclctx,
-				 isc_g_mctx, &view->cacheonacl));
 
 	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ALLOW_PROXY, NULL,
 				 aclctx, isc_g_mctx, &view->proxyacl));
 
-	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ALLOW_PROXY_ON,
-				 NULL, aclctx, isc_g_mctx, &view->proxyonacl));
-
 	if (view->rdclass != dns_rdataclass_in) {
 		dns_acl_none(isc_g_mctx, &view->recursionacl);
-		dns_acl_none(isc_g_mctx, &view->recursiononacl);
 	} else {
 		CHECK(configure_view_acl(
 			vconfig, config, CFG_CLAUSE_ALLOW_RECURSION, NULL,
 			aclctx, isc_g_mctx, &view->recursionacl));
-		CHECK(configure_view_acl(
-			vconfig, config, CFG_CLAUSE_ALLOW_RECURSION_ON, NULL,
-			aclctx, isc_g_mctx, &view->recursiononacl));
 	}
 
 	/*
@@ -6448,7 +6423,6 @@ add_keydata_zone(dns_view_t *view, const char *directory, isc_mem_t *mctx) {
 
 	dns_acl_none(mctx, &none);
 	dns_zone_setqueryacl(zone, none);
-	dns_zone_setqueryonacl(zone, none);
 	dns_acl_detach(&none);
 
 	dns_zone_setcheckdstype(zone, dns_checkdstype_no);

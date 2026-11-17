@@ -921,31 +921,14 @@ query_checkcacheaccess(ns_client_t *client, const dns_name_t *name,
 	isc_result_t result;
 
 	if (!client->query.cacheaclokvalid) {
-		enum refusal_reasons {
-			ALLOW_QUERY_CACHE,
-			ALLOW_QUERY_CACHE_ON
-		};
-		static const char *acl_desc[] = {
-			"allow-query-cache did not match",
-			"allow-query-cache-on did not match",
-		};
-
 		/*
 		 * The view's cache ACLs have not yet been evaluated.
-		 * Do it now. Both allow-query-cache and
-		 * allow-query-cache-on must be satisfied.
+		 * Do it now. allow-query-cache must be satisfied.
 		 */
 		char msg[NS_CLIENT_ACLMSGSIZE("query (cache)")];
 
-		enum refusal_reasons refusal_reason = ALLOW_QUERY_CACHE;
 		result = ns_client_checkaclsilent(
 			client, NULL, client->inner.view->cacheacl, true);
-		if (result == ISC_R_SUCCESS) {
-			refusal_reason = ALLOW_QUERY_CACHE_ON;
-			result = ns_client_checkaclsilent(
-				client, &client->inner.destaddr,
-				client->inner.view->cacheonacl, true);
-		}
 		if (result == ISC_R_SUCCESS) {
 			/*
 			 * We were allowed by the "allow-query-cache" ACL.
@@ -977,8 +960,9 @@ query_checkcacheaccess(ns_client_t *client, const dns_name_t *name,
 						 msg, sizeof(msg));
 				ns_client_log(client, DNS_LOGCATEGORY_SECURITY,
 					      NS_LOGMODULE_QUERY, ISC_LOG_INFO,
-					      "%s denied (%s)", msg,
-					      acl_desc[refusal_reason]);
+					      "%s denied (allow-query-cache "
+					      "did not match)",
+					      msg);
 			}
 		}
 
@@ -995,8 +979,7 @@ query_checkcacheaccess(ns_client_t *client, const dns_name_t *name,
 static isc_result_t
 query_validateacls(ns_client_t *client, const dns_name_t *name,
 		   dns_rdatatype_t qtype, dns_getdb_options_t options,
-		   ns_dbversion_t *dbversion, dns_acl_t *queryacl,
-		   dns_acl_t *queryonacl) {
+		   ns_dbversion_t *dbversion, dns_acl_t *queryacl) {
 	isc_result_t result;
 
 	if (options.ignoreacl) {
@@ -1061,24 +1044,6 @@ query_validateacls(ns_client_t *client, const dns_name_t *name,
 		 * attribute is now valid.
 		 */
 		client->query.queryokvalid = true;
-	}
-
-	/* If and only if we've gotten this far, check allow-query-on too. */
-	if (result == ISC_R_SUCCESS) {
-		if (queryonacl == NULL) {
-			queryonacl = client->inner.view->queryonacl;
-		}
-
-		result = ns_client_checkaclsilent(
-			client, &client->inner.destaddr, queryonacl, true);
-		if (result != ISC_R_SUCCESS) {
-			dns_ede_add(&client->edectx, DNS_EDE_PROHIBITED, NULL);
-		}
-		if (!options.nolog && result != ISC_R_SUCCESS) {
-			ns_client_log(client, DNS_LOGCATEGORY_SECURITY,
-				      NS_LOGMODULE_QUERY, ISC_LOG_INFO,
-				      "query-on denied");
-		}
 	}
 
 	dbversion->acl_checked = true;
@@ -1154,8 +1119,7 @@ query_validatezonedb(ns_client_t *client, const dns_name_t *name,
 	}
 
 	RETERR(query_validateacls(client, name, qtype, options, dbversion,
-				  dns_zone_getqueryacl(zone),
-				  dns_zone_getqueryonacl(zone)));
+				  dns_zone_getqueryacl(zone)));
 
 approved:
 	/* Transfer ownership, if necessary. */
@@ -1489,9 +1453,9 @@ query_getdb(ns_client_t *client, dns_name_t *name, dns_rdatatype_t qtype,
 			}
 			*versionp = NULL;
 
-			tresult = query_validateacls(
-				client, name, qtype, options, dbversion,
-				view->queryacl, view->queryonacl);
+			tresult = query_validateacls(client, name, qtype,
+						     options, dbversion,
+						     view->queryacl);
 			if (tresult != ISC_R_SUCCESS) {
 				dns_db_detach(&tdbp);
 				result = tresult;
@@ -4487,13 +4451,6 @@ redirect(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 	result = ns_client_checkaclsilent(
 		client, NULL,
 		dns_zone_getqueryacl(client->inner.view->redirect), true);
-	if (result != ISC_R_SUCCESS) {
-		return ISC_R_NOTFOUND;
-	}
-
-	result = ns_client_checkaclsilent(
-		client, &client->inner.destaddr,
-		dns_zone_getqueryonacl(client->inner.view->redirect), true);
 	if (result != ISC_R_SUCCESS) {
 		return ISC_R_NOTFOUND;
 	}

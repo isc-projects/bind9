@@ -76,7 +76,6 @@ zone "other.nil" {
 	check-mx warn;
 	update-policy local;
 	allow-query { !10.53.0.2; any; };
-	allow-query-on { @ns.ip@; 127.0.0.1; };
 	allow-transfer { any; };
 };
 

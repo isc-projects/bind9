@@ -2167,8 +2167,6 @@ ns_client_request_continue(void *arg) {
 		"recursion not enabled for view",
 		"allow-recursion did not match",
 		"allow-query-cache did not match",
-		"allow-recursion-on did not match",
-		"allow-query-cache-on did not match",
 	};
 	enum refusal_reasons {
 		INVALID,
@@ -2176,8 +2174,6 @@ ns_client_request_continue(void *arg) {
 		RECURSION_DISABLED,
 		ALLOW_RECURSION,
 		ALLOW_QUERY_CACHE,
-		ALLOW_RECURSION_ON,
-		ALLOW_QUERY_CACHE_ON
 	} ra_refusal_reason = INVALID;
 #ifdef HAVE_DNSTAP
 	dns_transport_type_t transport_type;
@@ -2264,27 +2260,6 @@ ns_client_request_continue(void *arg) {
 					"for that client (real client address: "
 					"%s). Rejected by the 'allow-proxy' "
 					"ACL",
-					fmtbuf);
-			}
-			isc_nm_bad_request(client->inner.handle);
-			goto cleanup;
-		}
-
-		/* allow by default */
-		if (ns_client_checkaclsilent(client, &real_local_addr,
-					     client->inner.view->proxyonacl,
-					     true) != ISC_R_SUCCESS)
-		{
-			if (isc_log_wouldlog(log_level)) {
-				isc_sockaddr_format(&real_local, fmtbuf,
-						    sizeof(fmtbuf));
-				ns_client_log(
-					client, DNS_LOGCATEGORY_SECURITY,
-					NS_LOGMODULE_CLIENT, log_level,
-					"dropped request: PROXY is not allowed "
-					"on the interface (real interface "
-					"address: %s). Rejected by the "
-					"'allow-proxy-on' ACL",
 					fmtbuf);
 			}
 			isc_nm_bad_request(client->inner.handle);
@@ -2412,16 +2387,6 @@ ns_client_request_continue(void *arg) {
 					    true) != ISC_R_SUCCESS)
 	{
 		ra_refusal_reason = ALLOW_QUERY_CACHE;
-	} else if (ns_client_checkaclsilent(client, &client->inner.destaddr,
-					    client->inner.view->recursiononacl,
-					    true) != ISC_R_SUCCESS)
-	{
-		ra_refusal_reason = ALLOW_RECURSION_ON;
-	} else if (ns_client_checkaclsilent(client, &client->inner.destaddr,
-					    client->inner.view->cacheonacl,
-					    true) != ISC_R_SUCCESS)
-	{
-		ra_refusal_reason = ALLOW_QUERY_CACHE_ON;
 	} else {
 		ra = true;
 		client->inner.ra = true;

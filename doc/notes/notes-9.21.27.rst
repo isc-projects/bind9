@@ -138,11 +138,10 @@ Bug Fixes
 - Prevent dynamic update prerequisites from probing zones that refuse
   queries.
 
-  Dynamic update prerequisites did not honor :any:`allow-query-on`, nor
-  :any:`allow-query` for inline-signed zones, so clients that were
-  refused queries could use them to learn whether records existed in the
-  zone. These ACLs are now enforced for dynamic updates. :gl:`#6216`
-  :gl:`#6217`
+  Dynamic update prerequisites did not honor `allow-query-on`, nor
+  :any:`allow-query` for inline-signed zones, so clients that were refused
+  queries could use them to learn whether records existed in the zone. These
+  ACLs are now enforced for dynamic updates. :gl:`#6216` :gl:`#6217`
 
 - Fix a :iscman:`named-journalprint` crash when using the ``-x``
   option.

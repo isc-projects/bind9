@@ -7,8 +7,6 @@ options {
 {% include "_common/controls.conf.j2" %}
 
 view "internal" {
-	allow-query-on { any; };
-
 	{% include_indented "_common/root.hint.conf" %}
 
 	zone "normal.example" {
@@ -19,6 +17,5 @@ view "internal" {
 	zone "aclnotallow.example" {
 		type primary;
 		file "generic.db";
-		allow-query-on { none; };
 	};
 };

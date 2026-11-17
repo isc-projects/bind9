@@ -39,13 +39,9 @@
     X(CFG_CLAUSE_ALLOW_NEW_ZONES, "allow-new-zones") \
     X(CFG_CLAUSE_ALLOW_NOTIFY, "allow-notify") \
     X(CFG_CLAUSE_ALLOW_PROXY, "allow-proxy") \
-    X(CFG_CLAUSE_ALLOW_PROXY_ON, "allow-proxy-on") \
     X(CFG_CLAUSE_ALLOW_QUERY, "allow-query") \
     X(CFG_CLAUSE_ALLOW_QUERY_CACHE, "allow-query-cache") \
-    X(CFG_CLAUSE_ALLOW_QUERY_CACHE_ON, "allow-query-cache-on") \
-    X(CFG_CLAUSE_ALLOW_QUERY_ON, "allow-query-on") \
     X(CFG_CLAUSE_ALLOW_RECURSION, "allow-recursion") \
-    X(CFG_CLAUSE_ALLOW_RECURSION_ON, "allow-recursion-on") \
     X(CFG_CLAUSE_ALLOW_TRANSFER, "allow-transfer") \
     X(CFG_CLAUSE_ALLOW_UPDATE, "allow-update") \
     X(CFG_CLAUSE_ALLOW_UPDATE_FORWARDING, "allow-update-forwarding") \

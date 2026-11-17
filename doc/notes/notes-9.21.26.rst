@@ -282,10 +282,10 @@ Bug Fixes
 - Enforce query ACLs for redirect zones and searched DLZs.
 
   Queries answered from redirect zones or searched DLZ databases did not
-  consistently honor :any:`allow-query` and :any:`allow-query-on`,
-  potentially exposing restricted DNS data to excluded clients or
-  through excluded listening addresses. These ACLs are now enforced
-  before redirect or DLZ data is returned. :gl:`#6251` :gl:`#6252`
+  consistently honor :any:`allow-query` and `allow-query-on`, potentially
+  exposing restricted DNS data to excluded clients or through excluded
+  listening addresses. These ACLs are now enforced before redirect or DLZ data
+  is returned. :gl:`#6251` :gl:`#6252`
 
 - Check ``asnum`` validity in GeoIP ACLs.
 

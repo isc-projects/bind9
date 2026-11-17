@@ -540,11 +540,9 @@ check_viewacls(cfg_aclconfctx_t *aclctx, const cfg_obj_t *voptions,
 	int i = 0;
 
 	static const enum cfg_clause acls[] = {
-		CFG_CLAUSE_ALLOW_PROXY,	       CFG_CLAUSE_ALLOW_PROXY_ON,
-		CFG_CLAUSE_ALLOW_QUERY,	       CFG_CLAUSE_ALLOW_QUERY_ON,
-		CFG_CLAUSE_ALLOW_QUERY_CACHE,  CFG_CLAUSE_ALLOW_QUERY_CACHE_ON,
-		CFG_CLAUSE_BLACKHOLE,	       CFG_CLAUSE_MATCH_CLIENTS,
-		CFG_CLAUSE_MATCH_DESTINATIONS,
+		CFG_CLAUSE_ALLOW_PROXY,	      CFG_CLAUSE_ALLOW_QUERY,
+		CFG_CLAUSE_ALLOW_QUERY_CACHE, CFG_CLAUSE_BLACKHOLE,
+		CFG_CLAUSE_MATCH_CLIENTS,     CFG_CLAUSE_MATCH_DESTINATIONS,
 	};
 
 	while (i < (int)ARRAY_SIZE(acls)) {
@@ -872,8 +870,8 @@ check_fetchlimit(const cfg_obj_t *voptions, const cfg_obj_t *config) {
 }
 
 /*
- * Check allow-recursion and allow-recursion-on acls, and also log a
- * warning if they're inconsistent with the "recursion" option.
+ * Check allow-recursion ACL, and also log a warning if they're inconsistent
+ * with the "recursion" option.
  */
 static isc_result_t
 check_recursionacls(cfg_aclconfctx_t *aclctx, const cfg_obj_t *voptions,
@@ -884,10 +882,7 @@ check_recursionacls(cfg_aclconfctx_t *aclctx, const cfg_obj_t *voptions,
 	isc_result_t result = ISC_R_SUCCESS, tresult;
 	bool recursion;
 	const char *forview = " for view ";
-	int i = 0;
-
-	static const enum cfg_clause acls[] = { CFG_CLAUSE_ALLOW_RECURSION,
-						CFG_CLAUSE_ALLOW_RECURSION_ON };
+	static const enum cfg_clause ar = CFG_CLAUSE_ALLOW_RECURSION;
 
 	if (voptions != NULL) {
 		cfg_map_get(voptions, CFG_CLAUSE_RECURSION, &obj);
@@ -910,46 +905,42 @@ check_recursionacls(cfg_aclconfctx_t *aclctx, const cfg_obj_t *voptions,
 		forview = "";
 	}
 
-	for (i = 0; i < (int)ARRAY_SIZE(acls); i++) {
-		aclobj = options = NULL;
-		acl = NULL;
+	aclobj = options = NULL;
+	acl = NULL;
 
-		if (voptions != NULL) {
-			cfg_map_get(voptions, acls[i], &aclobj);
+	if (voptions != NULL) {
+		cfg_map_get(voptions, ar, &aclobj);
+	}
+	if (config != NULL && aclobj == NULL) {
+		options = NULL;
+		cfg_map_get(config, CFG_CLAUSE_OPTIONS, &options);
+		if (options != NULL) {
+			cfg_map_get(options, ar, &aclobj);
 		}
-		if (config != NULL && aclobj == NULL) {
-			options = NULL;
-			cfg_map_get(config, CFG_CLAUSE_OPTIONS, &options);
-			if (options != NULL) {
-				cfg_map_get(options, acls[i], &aclobj);
-			}
-		}
-		if (aclobj == NULL) {
-			continue;
-		}
+	}
+	if (aclobj == NULL) {
+		goto cleanup;
+	}
 
-		tresult = cfg_acl_fromconfig(aclobj, config, aclctx, mctx, 0,
-					     &acl);
+	tresult = cfg_acl_fromconfig(aclobj, config, aclctx, mctx, 0, &acl);
 
-		if (tresult != ISC_R_SUCCESS) {
-			result = tresult;
-		}
+	if (tresult != ISC_R_SUCCESS) {
+		result = tresult;
+	}
 
-		if (acl == NULL) {
-			continue;
-		}
+	if (acl == NULL) {
+		goto cleanup;
+	}
 
-		if (!recursion && !dns_acl_isnone(acl)) {
-			cfg_obj_log(aclobj, ISC_LOG_WARNING,
-				    "both \"recursion no;\" and "
-				    "\"%s\" active%s%s",
-				    cfg_clause_as_string[acls[i]], forview,
-				    viewname);
-		}
+	if (!recursion && !dns_acl_isnone(acl)) {
+		cfg_obj_log(aclobj, ISC_LOG_WARNING,
+			    "both \"recursion no;\" and \"%s\" active%s%s",
+			    cfg_clause_as_string[ar], forview, viewname);
+	}
 
-		if (acl != NULL) {
-			dns_acl_detach(&acl);
-		}
+cleanup:
+	if (acl != NULL) {
+		dns_acl_detach(&acl);
 	}
 
 	return result;

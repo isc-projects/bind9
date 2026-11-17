@@ -25,8 +25,8 @@ Access Control Lists
 
 Access Control Lists (ACLs) are address match lists that can be set up
 and nicknamed for future use in :any:`allow-notify`, :any:`allow-query`,
-:any:`allow-query-on`, :any:`allow-recursion`, :any:`blackhole`,
-:any:`allow-transfer`, :any:`match-clients`, etc.
+:any:`allow-recursion`, :any:`blackhole`, :any:`allow-transfer`,
+:any:`match-clients`, etc.
 
 ACLs give users finer control over who can access the
 name server, without cluttering up configuration files with huge lists of

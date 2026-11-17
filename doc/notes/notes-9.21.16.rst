@@ -131,8 +131,8 @@ Bug Fixes
   The merging of the user options and defaults into the effective
   configuration broke the mutual inheritance of the :any:`allow-recursion`,
   :any:`allow-query`, and :any:`allow-query-cache` ACLs, and of the
-  :any:`allow-recursion-on` and :any:`allow-query-cache-on` ACLs. This has been
-  fixed. :gl:`#5647`
+  `allow-recursion-on` and `allow-query-cache-on` ACLs. This has been fixed.
+  :gl:`#5647`
 
 - Fix DoT reconfigure/reload bug in the resolver.
 

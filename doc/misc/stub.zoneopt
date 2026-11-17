@@ -1,7 +1,6 @@
 zone <string> [ <class> ] {
 	type stub;
 	allow-query { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
 	check-names ( fail | warn | ignore );
 	check-ns ( fail | warn | ignore );
 	database <string>;

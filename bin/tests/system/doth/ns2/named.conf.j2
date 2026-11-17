@@ -23,7 +23,6 @@ options {
 	listen-on-v6 tls none http local { @ns.ip6@; };
 	allow-recursion { any; };
 	allow-query-cache { any; };
-	allow-recursion-on { @ns.ip@; }; # allow-query-cache-on inherits;
 	notify no;
 	ixfr-from-differences yes;
 	check-integrity no;

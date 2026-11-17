@@ -686,9 +686,6 @@ dns__zone_free(dns_zone_t *zone) {
 	if (zone->query_acl != NULL) {
 		dns_acl_detach(&zone->query_acl);
 	}
-	if (zone->queryon_acl != NULL) {
-		dns_acl_detach(&zone->queryon_acl);
-	}
 	if (zone->xfr_acl != NULL) {
 		dns_acl_detach(&zone->xfr_acl);
 	}

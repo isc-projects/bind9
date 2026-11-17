@@ -517,7 +517,6 @@ struct dns_zone {
 	dns_acl_t *update_acl;
 	dns_acl_t *forward_acl;
 	dns_acl_t *query_acl;
-	dns_acl_t *queryon_acl;
 	dns_acl_t *xfr_acl;
 	bool update_disabled;
 	bool zero_no_soa_ttl;
