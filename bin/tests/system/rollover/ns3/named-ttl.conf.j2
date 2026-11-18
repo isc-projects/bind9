@@ -1,0 +1,18 @@
+{% set change_ttl = change_ttl | default(False) %}
+{% set longer = "short-ttl" if not change_ttl else "long-ttl" %}
+{% set shorter = "long-ttl" if not change_ttl else "short-ttl" %}
+
+include "policy/ttl.conf";
+include "named.common.conf";
+
+zone longer-ttl.kasp {
+	type primary;
+	file "longer-ttl.db";
+	dnssec-policy @longer@;
+};
+
+zone shorter-ttl.kasp {
+	type primary;
+	file "shorter-ttl.db";
+	dnssec-policy @shorter@;
+};

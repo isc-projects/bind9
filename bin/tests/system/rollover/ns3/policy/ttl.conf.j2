@@ -1,0 +1,13 @@
+dnssec-policy "short-ttl" {
+	dnskey-ttl PT1H;
+	keys {
+		csk lifetime P6M algorithm @DEFAULT_ALGORITHM@;
+	};
+};
+
+dnssec-policy "long-ttl" {
+	dnskey-ttl P1D;
+	keys {
+		csk lifetime P6M algorithm @DEFAULT_ALGORITHM@;
+	};
+};
