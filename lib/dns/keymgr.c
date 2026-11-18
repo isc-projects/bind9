@@ -886,6 +886,23 @@ keymgr_key_has_successor(dns_dnsseckey_t *predecessor,
 }
 
 /*
+ * Check if a key has a predecessor.
+ */
+static bool
+keymgr_key_has_predecessor(dns_dnsseckey_t *successor,
+			   dns_dnsseckeylist_t *keyring) {
+	for (dns_dnsseckey_t *predecessor = ISC_LIST_HEAD(*keyring);
+	     predecessor != NULL;
+	     predecessor = ISC_LIST_NEXT(predecessor, link))
+	{
+		if (keymgr_direct_dep(predecessor->key, successor->key)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
  * Check if all keys have their DS hidden.  If not, then there must be at
  * least one key with an OMNIPRESENT DNSKEY.
  *
@@ -2433,7 +2450,15 @@ dns_keymgr_run(const dns_name_t *origin, dns_rdataclass_t rdclass,
 	{
 		bool modified = dst_key_ismodified(dkey->key);
 		if (dst_key_getttl(dkey->key) != dns_kasp_dnskeyttl(kasp)) {
+			bool first = !keymgr_key_has_predecessor(dkey, keyring);
 			dst_key_setttl(dkey->key, dns_kasp_dnskeyttl(kasp));
+
+			/*
+			 * Update timing metadata accordingly (SyncPublish
+			 * depends on DNSKEY TTL).
+			 */
+			dns_keymgr_settime_syncpublish(dkey->key, kasp, first);
+
 			modified = true;
 			retval = ISC_R_SUCCESS;
 		}
