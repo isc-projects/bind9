@@ -199,7 +199,9 @@ ISC_REFCOUNT_IMPL(controlconnection, conn_free);
 #endif
 
 static void
-shutdown_listener(controllistener_t *listener) {
+shutdown_listener(void *arg) {
+	controllistener_t *listener = arg;
+
 	/* Don't shutdown the same listener twice */
 	if (listener->shuttingdown) {
 		return;
@@ -642,9 +644,12 @@ static void
 controls_shutdown(named_controls_t *controls) {
 	ISC_LIST_FOREACH(controls->listeners, listener, link) {
 		/*
+		 * Do the shutdown asynchronously so we can send back an answer
+		 * before the old/current connections are shut down.
+		 *
 		 * As listeners shut down, they will call their callbacks.
 		 */
-		shutdown_listener(listener);
+		isc_async_run(isc_loop(), shutdown_listener, listener);
 	}
 }
 
