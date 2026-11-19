@@ -124,7 +124,7 @@ for i in 1 2 3 4 5 6 7 8 9; do
   ret=0
   dig_with_opts a.example. @10.53.0.2 a >dig.out.ns2.test$n || ret=1
   dig_with_opts a.example. @10.53.0.3 a >dig.out.ns3.test$n || ret=1
-  $PERL ../digcomp.pl dig.out.ns2.test$n dig.out.ns3.test$n >/dev/null || ret=1
+  digcomp dig.out.ns2.test$n dig.out.ns3.test$n >/dev/null || ret=1
   [ "$ret" -eq 0 ] && break
   sleep 1
 done

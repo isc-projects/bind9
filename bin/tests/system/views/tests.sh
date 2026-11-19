@@ -77,7 +77,7 @@ digcomp dig.out.ns2.1 dig.out.ns4.2 || status=1
 
 echo_i "comparing ns2's initial a.example to one from reconfigured 10.53.0.3"
 echo_i "(should be different)"
-if $PERL ../digcomp.pl dig.out.ns2.1 dig.out.ns3.2 >/dev/null; then
+if $PYTHON -m isctest.tools.digcomp dig.out.ns2.1 dig.out.ns3.2 >/dev/null; then
   echo_i "no differences found.  something's wrong."
   status=1
 fi

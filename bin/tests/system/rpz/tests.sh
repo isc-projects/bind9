@@ -365,7 +365,7 @@ ckresult() {
     setret "'dig $digarg' AD set;"
   fi
 
-  if $PERL ../digcomp.pl $DIGNM $2 >/dev/null; then
+  if $PYTHON -m isctest.tools.digcomp $DIGNM $2 >/dev/null; then
     grep -q 'Truncated, retrying in TCP' $DIGNM && trunc=1 || trunc=0
     if [ "$tcp" -ne "$trunc" ]; then
       setret "'dig $digarg' wrong; no or unexpected truncation in $DIGNM"
