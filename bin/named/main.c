@@ -903,6 +903,12 @@ parse_command_line(int argc, char *argv[]) {
 			if (named_g_cpus == 0) {
 				named_g_cpus = 1;
 			}
+
+			if (named_g_cpus >= ISC_TID_MAX) {
+				named_main_earlyfatal(
+					"number of cpus must be less than %d",
+					ISC_TID_MAX);
+			}
 			break;
 		case 'p':
 			parse_port(isc_commandline_argument);

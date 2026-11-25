@@ -1,0 +1,3 @@
+{% set cpus = cpus | default("") %}
+
+-m record -c named.conf -d 99 -D cpu-ns1 -g @cpus@

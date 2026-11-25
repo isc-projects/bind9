@@ -17,6 +17,7 @@ EXTRA_ARTIFACTS = pytest.mark.extra_artifacts(
     [
         "named.run.*",
         "ns1/managed-keys.*",
+        "ns1/named.args",
     ]
 )
 
