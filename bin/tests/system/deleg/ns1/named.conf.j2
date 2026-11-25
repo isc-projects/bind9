@@ -92,3 +92,9 @@ zone noadt {
 	initial-file "example.db.in";
 	dnssec-policy default;
 };
+
+zone delegonly {
+	type primary;
+	file "delegonly.db.in";
+	dnssec-policy default;
+};
