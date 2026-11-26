@@ -14,7 +14,7 @@ dnssec-policy <string> {
 	cdnskey <boolean>;
 	cds-digest-types { <string>; ... };
 	dnskey-ttl <duration>;
-	inline-signing <boolean>;
+	inline-signing <boolean>; // deprecated
 	keys { ( csk | ksk | zsk ) [ key-directory | key-store <string> ] lifetime <duration_or_unlimited> algorithm <string> [ tag-range <integer> <integer> ] [ <integer> ]; ... };
 	manual-mode <boolean>;
 	max-zone-ttl <duration>;
