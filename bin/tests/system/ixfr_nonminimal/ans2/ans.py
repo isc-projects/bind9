@@ -9,136 +9,19 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator, Collection, Iterable
-
-import abc
-
 import dns.rcode
-import dns.rdataclass
 import dns.rdatatype
-import dns.rrset
 
-from isctest.asyncserver import (
-    ControllableAsyncDnsServer,
-    QueryContext,
-    ResponseHandler,
-)
-from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver import ControllableAsyncDnsServer
 from isctest.asyncserver.commands import SwitchControlCommand
+from isctest.asyncserver.handlers import AxfrHandler, SingleResponseHandler
 from isctest.asyncserver.matchers import Qtype
 
-
-def rrset(owner: str, rdtype: dns.rdatatype.RdataType, rdata: str) -> dns.rrset.RRset:
-    return dns.rrset.from_text(
-        owner,
-        300,
-        dns.rdataclass.IN,
-        rdtype,
-        rdata,
-    )
+from ..ixfr_nonminimal_ans import SoaHandler, a, ns, soa, txt
 
 
-def soa(serial: int, *, owner: str = "nil.") -> dns.rrset.RRset:
-    return rrset(
-        owner,
-        dns.rdatatype.SOA,
-        f"ns.nil. root.nil. {serial} 300 300 604800 300",
-    )
-
-
-def ns() -> dns.rrset.RRset:
-    return rrset(
-        "nil.",
-        dns.rdatatype.NS,
-        "ns.nil.",
-    )
-
-
-def a(address: str, *, owner: str) -> dns.rrset.RRset:
-    return rrset(
-        owner,
-        dns.rdatatype.A,
-        address,
-    )
-
-
-def txt(data: str, *, owner: str = "nil.") -> dns.rrset.RRset:
-    return rrset(
-        owner,
-        dns.rdatatype.TXT,
-        f'"{data}"',
-    )
-
-
-class SoaHandler(ResponseHandler):
-    def __init__(self, serial: int):
-        self._serial = serial
-
-    matcher = Qtype(dns.rdatatype.SOA)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        qctx.response.answer.append(soa(self._serial))
-        yield DnsResponseSend(qctx.response)
-
-
-class AxfrHandler(ResponseHandler):
-    @property
-    @abc.abstractmethod
-    def answers(self) -> Iterable[Collection[dns.rrset.RRset]]:
-        """
-        Answer sections of response packets sent in response to
-        AXFR queries.
-        """
-        raise NotImplementedError
-
-    matcher = Qtype(dns.rdatatype.AXFR)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        for answer in self.answers:
-            response = qctx.prepare_new_response()
-            for rrset_ in answer:
-                response.answer.append(rrset_)
-            yield DnsResponseSend(response)
-
-
-class IxfrHandler(ResponseHandler):
-    @property
-    @abc.abstractmethod
-    def answer(self) -> Collection[dns.rrset.RRset]:
-        """
-        Answer section of a response packet sent in response to
-        IXFR queries.
-        """
-        raise NotImplementedError
-
+class InitialIxfrHandler(SingleResponseHandler):
     matcher = Qtype(dns.rdatatype.IXFR)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        for rrset_ in self.answer:
-            qctx.response.answer.append(rrset_)
-        yield DnsResponseSend(qctx.response)
-
-
-class InitialAxfrHandler(AxfrHandler):
-    answers = (
-        (soa(1),),
-        (
-            ns(),
-            txt("initial AXFR"),
-            a("10.0.0.61", owner="a.nil."),
-            a("10.0.0.62", owner="b.nil."),
-        ),
-        (soa(1),),
-    )
-
-
-class InitialIxfrHandler(IxfrHandler):
     answer = (
         soa(1),
         ns(),
@@ -149,7 +32,18 @@ class InitialIxfrHandler(IxfrHandler):
     )
 
 
-class UnchangedIxfrHandler(IxfrHandler):
+class InitialAxfrHandler(AxfrHandler):
+    initial_soa = soa(1)
+    zone_contents = (
+        ns(),
+        txt("initial AXFR"),
+        a("10.0.0.61", owner="a.nil."),
+        a("10.0.0.62", owner="b.nil."),
+    )
+    final_soa = soa(1)
+
+
+class UnchangedIxfrHandler(SingleResponseHandler):
     """
     IXFR from serial 1 -> 2.
 
@@ -161,6 +55,7 @@ class UnchangedIxfrHandler(IxfrHandler):
     change (the SOA serial bump + TXT addition).
     """
 
+    matcher = Qtype(dns.rdatatype.IXFR)
     answer = (
         soa(2),
         soa(1),
