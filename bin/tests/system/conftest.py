@@ -40,6 +40,8 @@ if (dns.version.MAJOR, dns.version.MINOR, dns.version.MICRO) < (2, 9, 0):
 
 import isctest
 
+isctest.hypothesis.settings.select_profile()
+
 # Silence warnings caused by passing a pytest fixture to another fixture.
 # pylint: disable=redefined-outer-name
 
