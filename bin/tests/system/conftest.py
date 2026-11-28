@@ -46,6 +46,8 @@ import isctest
 
 # pylint: enable=wrong-import-position
 
+isctest.hypothesis.settings.select_profile()
+
 # Silence warnings caused by passing a pytest fixture to another fixture.
 # pylint: disable=redefined-outer-name
 

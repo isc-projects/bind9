@@ -13,6 +13,8 @@ import os
 
 from hypothesis import settings
 
-# Timing of hypothesis tests is flaky in the CI, so we disable deadlines.
-settings.register_profile("ci", deadline=None)
-settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "default"))
+
+def select_profile() -> None:
+    # Timing of hypothesis tests is flaky in the CI, so we disable deadlines.
+    settings.register_profile("ci", deadline=None)
+    settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "default"))
