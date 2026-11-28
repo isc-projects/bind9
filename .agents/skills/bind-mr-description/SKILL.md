@@ -41,8 +41,9 @@ but the title and description stay just as terse.
 
 ## Hard rules
 
-- NO `Assisted-by:` in MR titles or descriptions — that trailer belongs
-  on commits; in release-note material it is noise for sysadmins.
+- NO `Assisted-by:` or other tool-attribution line in MR titles or
+  descriptions — BIND 9 does not use them (see CONTRIBUTING.md), and
+  in release-note material they are noise for sysadmins.
 - NEVER create or edit files under `doc/notes/` — those are generated
   from merged MRs. A branch without a `doc/notes/` change is not
   missing anything; do not flag it in reviews. "Needs a release note"
