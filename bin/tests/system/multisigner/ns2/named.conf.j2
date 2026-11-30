@@ -1,0 +1,14 @@
+// NS2
+
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	allow-transfer { any; };
+	allow-notify { 10.53.0.3; 10.53.0.4; };
+	dnssec-validation no;
+};
+
+{% include "_common/controls.conf.j2" %}
+
+{% include "_common/zones.conf.j2" %}
+
+{% include "_common/root.hint.conf" %}
