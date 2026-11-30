@@ -579,6 +579,9 @@ Currently supported commands are:
    valiation``), are shown as configured, not as currently set, and zones that
    are dynamically added using ``rndc addzone`` are not visible.
 
+   Shared secrets (``secret`` in ``key`` statements and ``cookie-secret``)
+   are replaced with question marks, as in ``named-checkconf -p -x``.
+
    See also :option:`rndc showzone`.
 
 .. option:: showzone zone [class [view]]

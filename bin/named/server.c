@@ -13128,7 +13128,7 @@ named_server_showconf(named_server_t *server, isc_lex_t *lex,
 		goto cleanup;
 	}
 
-	cfg_printx(config, 0, emit_text, &dzarg);
+	cfg_printx(config, CFG_PRINTER_XKEY, emit_text, &dzarg);
 	result = dzarg.result;
 
 cleanup:

@@ -55,3 +55,17 @@ def test_showconf(ns1):
     response = ns1.rndc("showconf", raise_on_exception=False)
     assert response.rc != 0
     assert "rndc: 'showconf' failed: unexpected end of input" in response.err
+
+
+# Shared secrets must never be sent over the control channel, which is
+# authenticated but not encrypted.
+def test_showconf_secrets(ns1):
+    for mode in ("-user", "-effective", "-builtin"):
+        config = ns1.rndc(f"showconf {mode}")
+        assert "1234abcd8765" not in config.out
+        assert "ebc7701beabb4a40ebc7701beabb4a40" not in config.out
+
+    for mode in ("-user", "-effective"):
+        config = ns1.rndc(f"showconf {mode}")
+        assert 'secret "????????????";' in config.out
+        assert 'cookie-secret "????????????????????????????????";' in config.out
