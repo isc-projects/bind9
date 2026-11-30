@@ -9,26 +9,6 @@ options {
 
 {% include "_common/controls.conf.j2" %}
 
-zone "multisigner" {
-	type primary;
-	file "multisigner.db.signed";
-};
-
-zone "update-any" {
-	type primary;
-	file "update-any.db.signed";
-};
-
-zone "bad-dsync" {
-	type primary;
-	file "bad-dsync.db.signed";
-};
-
-zone "secondary" {
-	type primary;
-	file "secondary.db.signed";
-};
+{% include "_common/zones.conf.j2" %}
 
 {% include "_common/root.hint.conf" %}
-
-include "trusted.conf";

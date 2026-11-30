@@ -7,9 +7,4 @@ options {
 
 {% include "_common/controls.conf.j2" %}
 
-zone "." {
-	type primary;
-	file "root.db.signed";
-};
-
-include "trusted.conf";
+{% include "_common/zones.conf.j2" %}

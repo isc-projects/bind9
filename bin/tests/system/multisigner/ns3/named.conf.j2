@@ -2,6 +2,8 @@
 
 include "../kasp.conf";
 
+{% include "_common/trusted.conf.j2" %}
+
 options {
 	{% include_indented "_common/options.conf.j2" %}
 	allow-transfer { any; };
@@ -46,5 +48,3 @@ zone "model2.secondary." {
 };
 
 {% include "_common/root.hint.conf" %}
-
-include "trusted.conf";
