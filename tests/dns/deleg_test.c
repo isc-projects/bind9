@@ -40,7 +40,6 @@ isc_stdtime_now(void) {
 #include <isc/loop.h>
 #include <isc/netaddr.h>
 #include <isc/stdtime.h>
-#include <isc/urcu.h>
 
 #include <dns/callbacks.h>
 #include <dns/deleg.h>
@@ -701,13 +700,9 @@ cleanuptests(ISC_ATTR_UNUSED void *arg) {
 	deleg = NULL;
 
 	/*
-	 * stuff. internal node (and delegset) is now removed.  Node
-	 * destruction runs synchronously inside the QP-trie chunk reclamation,
-	 * so rcu_barrier() is enough: once it returns, the evicted nodes have
-	 * been detached and freed.
+	 * stuff. internal node (and delegset) is now removed. The evicted
+	 * nodes are detached from the QP-trie and freed during the insertion.
 	 */
-	rcu_barrier();
-
 	assert_int_in_range(isc_mem_inuse(db->mctx), ENTRIES_MEM(NENTRIES),
 			    ENTRIES_MEM(NENTRIES) + 100000);
 
@@ -735,13 +730,11 @@ cleanuptests(ISC_ATTR_UNUSED void *arg) {
 	deleg = NULL;
 
 	/*
-	 * Re-adding baz. hit the hiwater mark and evicted bar.; wait for the
-	 * reclamation to free it before checking memory and final state.
+	 * Re-adding baz. hit the hiwater mark and evicted bar., which has
+	 * been freed, so only the new baz. delegset is left.
 	 */
-	rcu_barrier();
-
-	assert_int_in_range(isc_mem_inuse(db->mctx), ENTRIES_MEM(2 * NENTRIES),
-			    ENTRIES_MEM(2 * NENTRIES) + 100000);
+	assert_int_in_range(isc_mem_inuse(db->mctx), ENTRIES_MEM(NENTRIES),
+			    ENTRIES_MEM(NENTRIES) + 100000);
 
 	/*
 	 * baz. is there, but bar. is gone, as it has been
