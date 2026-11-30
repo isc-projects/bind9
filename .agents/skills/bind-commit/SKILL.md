@@ -1,6 +1,6 @@
 ---
 name: bind-commit
-description: The full commit workflow for BIND 9 repositories — pre-commit clang-format sequence, message shape and 72-column wrapping, trailer rules (Assisted-by and the forbidden ones), amend/fixup discipline, and the never-push boundary. Use EVERY time you are about to create, amend, reword, or fix up a commit in any BIND 9 checkout.
+description: The full commit workflow for BIND 9 repositories — pre-commit clang-format sequence, message shape and 72-column wrapping, trailer rules (which ones are forbidden), amend/fixup discipline, and the never-push boundary. Use EVERY time you are about to create, amend, reword, or fix up a commit in any BIND 9 checkout.
 ---
 
 # Committing to BIND 9 — the full checklist
@@ -41,16 +41,13 @@ before it is committed.
 
 ## Trailers
 
-- **Always** follow the rules for AI agents in CONTRIBUTING.md: the
-  `Assisted-by: <tool>:<model-id>` format, which specialized analysis
-  tools to list after the model id (never trivial tooling), no
+- **Always** follow the rules for AI agents in CONTRIBUTING.md: no
   `Signed-off-by:` from the agent, no `Co-Authored-By:` or any AI
   co-author line.
-- Add `Assisted-by` ONLY when the LLM wrote the load-bearing
-  code/test/config content of the commit. NOT for: rewording a
-  message, squashing fixups, review-only advice, or a comment/doc
-  block added around a user-authored fix — a comment is prose, not the
-  fix; do not rationalize "the comment was AI" to keep the trailer.
+- Never add `Assisted-by:` or any other tool-attribution trailer, no
+  matter how much of the commit the LLM wrote. An LLM is a tool like
+  any other and BIND 9 does not attribute commits to tools; the human
+  submitter is responsible for the result.
 - Never add tool-generated bookkeeping trailers — `Claude-Session:`
   and anything else the harness would like to stamp on the message
   (session/conversation ids, transcript links, "generated with"
@@ -69,8 +66,7 @@ before it is committed.
   `--amend --reset-author` (or explicit `--author=`) — attribution
   follows whoever wrote the NEW code, not whoever wrote the discarded
   version. When in doubt about amending someone else's commit, ask
-  first. The Assisted-by question is independent — re-derive it from
-  who authored the new content.
+  first.
 - NOT HEAD: NEVER rebuild the branch with `git reset --hard <older>` +
   cherry-pick (this once collided with the user's concurrent rebase and
   trashed the branch). Instead add a fixup commit on top:

@@ -228,14 +228,16 @@ BIND 9 contributors have long used tooling to assist in development.
 These tools can increase the volume and velocity of contributions.  At
 the same time, reviewer and maintainer bandwidth is a scarce resource,
 and the stability of DNS software is critical infrastructure.
-Understanding which portions of a contribution come from humans versus
-tools is helpful to maintain those resources, assess risk, and keep
-BIND 9 development healthy.
+
+BIND 9 treats LLMs (Large Language Models) and generative AI as tools
+like any other, and software development as a process assisted by many
+tools.  Content in a contribution may have been created with tools,
+including LLMs, but a human is always responsible for the result.
 
 The goal here is to clarify community expectations around tools,
-particularly LLMs (Large Language Models) and generative AI.  This
-lets everyone become more productive while maintaining high degrees of
-trust between submitters and reviewers.
+particularly LLMs and generative AI.  This lets everyone become more
+productive while maintaining high degrees of trust between submitters
+and reviewers.
 
 #### Out of Scope
 
@@ -348,32 +350,18 @@ human submitter is responsible for:
 
 ##### Attribution
 
-When AI tools contribute to BIND 9 development, proper attribution
-helps track the evolving role of AI in the development process.
-Contributions should include an `Assisted-by` tag in the commit
-message trailer, using the format:
-
->       Assisted-by: AGENT_NAME:MODEL_VERSION [TOOL1] [TOOL2]
-
-Where:
-
- - `AGENT_NAME` is the name of the AI tool or framework.
- - `MODEL_VERSION` is the specific model version used.
- - `[TOOL1] [TOOL2]` are optional specialized analysis tools used
-   (e.g., coccinelle, clang-tidy, AFL).
-
-Basic development tools (git, compilers, meson, ninja, editors,
-clang-format, black, ruff) should not be listed.
-
-Example:
-
->       Assisted-by: Claude:claude-opus-4-7 coccinelle clang-tidy
+AI coding assistants are tools, and BIND 9 does not attribute commits
+to tools.  A commit trailer cannot express how much of a change came
+from the tool and how much from the person who directed, reviewed, and
+tested the work, so commits do not need an `Assisted-by` (or similar)
+trailer, and new commits should not carry one.  Where knowing how a
+change was produced helps the reviewer, describe it in prose as
+outlined in the guidelines above.
 
 AI agents MUST NOT add `Co-Authored-By` trailers.  `Co-Authored-By`
 designates a human co-author who shares responsibility for the
 contribution; an AI tool is not a co-author and cannot accept that
-responsibility.  Use the `Assisted-by` trailer described above
-instead.
+responsibility.
 
 #### Thanks
 
