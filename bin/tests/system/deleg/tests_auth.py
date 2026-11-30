@@ -464,3 +464,10 @@ def test_deleg_checknames(ns1):
     res = isctest.query.tcp(msg, ns1.ip)
     isctest.check.noerror(res)
     isctest.check.empty_answer(res)
+
+
+def test_deleg_inlinesigning_delegonly(ns1):
+    msg = isctest.query.create("a.delegonly.", "A", dnssec=True)
+    res = isctest.query.tcp(msg, ns1.ip)
+    isctest.check.noerror(res)
+    assert len(res.answer) == 2  # A and its RRSIG
