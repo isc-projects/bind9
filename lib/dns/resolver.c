@@ -8582,6 +8582,17 @@ rctx_answer(respctx_t *rctx) {
 				return result;
 			}
 			result = ISC_R_SUCCESS;
+		} else if (result == ISC_R_QUOTA) {
+			/*
+			 * This was a referral, but the zone it points
+			 * to has reached its fetches-per-zone limit.
+			 * rctx_referral() has already dropped the
+			 * current delegation from the fetch context, so
+			 * there is no other server to try; fail the
+			 * fetch as resquery_response_continue() does.
+			 */
+			rctx_done(rctx, result);
+			return ISC_R_COMPLETE;
 		} else {
 			/*
 			 * At this point, AA is not set, the response
