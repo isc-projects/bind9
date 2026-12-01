@@ -16,6 +16,7 @@
 dangerfile.py			 export-ignore
 /.agents			 export-ignore
 /.claude			 export-ignore
+/.gitchangelog.rc		 export-ignore
 /.github/**			 export-ignore
 /.gitlab/**			 export-ignore
 /.mailmap			 export-ignore
@@ -28,8 +29,10 @@ dangerfile.py			 export-ignore
 /cocci				 export-ignore
 /cocci/**			 export-ignore
 /conftools			 export-ignore
+/contrib			 export-ignore
 /doc/design			 export-ignore
 /doc/dev			 export-ignore
+/sonar-project.properties	 export-ignore
 /tests/bench/names.csv		 export-ignore
 /util/**			 export-ignore
 /util/bindkeys.pl		-export-ignore
