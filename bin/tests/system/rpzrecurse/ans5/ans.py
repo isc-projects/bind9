@@ -9,42 +9,31 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator
-
 import dns.rcode
 import dns.rdatatype
-import dns.rrset
 
-from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
-from isctest.asyncserver.actions import DnsResponseSend, ResponseDrop
+from isctest.asyncserver import AsyncDnsServer
+from isctest.asyncserver.handlers import IgnoreAllQueries
 from isctest.asyncserver.matchers import Qtype
+from isctest.template import ANS5
+
+from ..rpzrecurse_ans import AHandler
 
 
-class ReplyA(ResponseHandler):
-    matcher = Qtype(dns.rdatatype.A)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        a_rrset = dns.rrset.from_text(
-            qctx.qname, 300, qctx.qclass, dns.rdatatype.A, "10.53.0.5"
-        )
-        qctx.response.answer.append(a_rrset)
-        yield DnsResponseSend(qctx.response)
+class Ns5FooAHandler(AHandler):
+    address = ANS5.ip
 
 
-class IgnoreNs(ResponseHandler):
+class IgnoreNsHandler(IgnoreAllQueries):
     matcher = Qtype(dns.rdatatype.NS)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[ResponseDrop, None]:
-        yield ResponseDrop()
 
 
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
-    server.install_response_handlers(ReplyA(), IgnoreNs())
+    server.install_response_handlers(
+        Ns5FooAHandler(),
+        IgnoreNsHandler(),
+    )
     server.run()
 
 

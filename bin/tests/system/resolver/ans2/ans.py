@@ -18,7 +18,7 @@ import dns.rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
-from isctest.asyncserver.handlers import IgnoreAllQueries, StaticResponseHandler
+from isctest.asyncserver.handlers import IgnoreAllQueries, SingleResponseHandler
 from isctest.asyncserver.matchers import Domain, Qname, Qtype
 
 from ..resolver_ans import (
@@ -32,7 +32,7 @@ from ..resolver_ans import (
 )
 
 
-class BadGoodDnameNsHandler(StaticResponseHandler):
+class BadGoodDnameNsHandler(SingleResponseHandler):
     matcher = Qname("baddname.example.org.", "gooddname.example.org.") & Qtype(
         dns.rdatatype.NS
     )
@@ -40,7 +40,7 @@ class BadGoodDnameNsHandler(StaticResponseHandler):
     authoritative = True
 
 
-def _cname_rrsets(
+def cname_rrsets(
     qname: dns.name.Name | str,
 ) -> tuple[dns.rrset.RRset, dns.rrset.RRset]:
     return (
@@ -49,17 +49,17 @@ def _cname_rrsets(
     )
 
 
-class Cname1Handler(StaticResponseHandler):
+class Cname1Handler(SingleResponseHandler):
     matcher = Qname("cname1.example.com.")
     # Data for the "cname + other data / 1" test
-    answer = _cname_rrsets(matcher.qnames[0])
+    answer = cname_rrsets(matcher.qname)
     authoritative = False
 
 
-class Cname2Handler(StaticResponseHandler):
+class Cname2Handler(SingleResponseHandler):
     matcher = Qname("cname2.example.com.")
     # Data for the "cname + other data / 2" test: same RRs in opposite order
-    answer = tuple(reversed(_cname_rrsets(matcher.qnames[0])))
+    answer = tuple(reversed(cname_rrsets(matcher.qname)))
     authoritative = False
 
 
@@ -147,7 +147,7 @@ class Ns7Delegation(DelegationHandler):
     server_number = 7
 
 
-class PartialFormerrHandler(StaticResponseHandler):
+class PartialFormerrHandler(SingleResponseHandler):
     matcher = Domain("partial-formerr.")
     authoritative = False
     rcode = dns.rcode.FORMERR
@@ -190,7 +190,7 @@ def main() -> None:
     )
 
     # Finally, install the fallback handler
-    server.install_response_handler(FallbackHandler())
+    server.install_response_handlers(FallbackHandler())
     server.run()
 
 

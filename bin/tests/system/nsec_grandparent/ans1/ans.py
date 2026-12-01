@@ -23,7 +23,7 @@ import dns.rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
-from isctest.asyncserver.handlers import StaticResponseHandler
+from isctest.asyncserver.handlers import SingleResponseHandler
 from isctest.asyncserver.matchers import Qname, Qtype
 
 MAX_VALIDATIONS_PER_FETCH = 16
@@ -59,7 +59,7 @@ def nsec3(
     )
 
 
-class ChildNsHandler(StaticResponseHandler):
+class ChildNsHandler(SingleResponseHandler):
     matcher = Qname("c.p031.test") & Qtype(dns.rdatatype.NS)
     rcode = dns.rcode.NXDOMAIN
 
