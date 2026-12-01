@@ -14,6 +14,8 @@
 .readthedocs.yaml		 export-ignore
 .uncrustify.cfg		 export-ignore
 dangerfile.py			 export-ignore
+/.agents			 export-ignore
+/.claude			 export-ignore
 /.github/**			 export-ignore
 /.gitlab/**			 export-ignore
 /.mailmap			 export-ignore
