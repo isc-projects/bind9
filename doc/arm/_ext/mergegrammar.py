@@ -43,6 +43,9 @@ def read_zone():
 def read_main():
     with options_path.open(encoding="ascii") as fp:
         optgrammar = parsegrammar.parse_mapbody(fp)
+    # parse_mapbody() returns a (dict, flags) tuple only when it reaches
+    # a "};" line, which must not appear at the top level of the file
+    assert isinstance(optgrammar, dict), f'unbalanced "}};" in {options_path}'
     return optgrammar
 
 
