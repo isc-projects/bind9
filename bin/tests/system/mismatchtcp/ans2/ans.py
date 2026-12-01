@@ -9,17 +9,8 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-"""
-Authoritative server that simulates Kaminsky-style off-path spoofing on UDP:
-for every UDP query for trigger.example./A it sends one response with a
-deliberately flipped DNS message id.  A resolver that escalates to TCP on
-the first id mismatch will still get the correct answer over TCP, which
-this server serves normally.
-"""
-
 from collections.abc import AsyncGenerator
 
-import dns.name
 import dns.rdatatype
 
 from isctest.asyncserver import (
@@ -29,32 +20,33 @@ from isctest.asyncserver import (
     ResponseHandler,
 )
 from isctest.asyncserver.actions import DnsResponseSend
-from isctest.asyncserver.matchers import Qname, Qtype
+from isctest.asyncserver.matchers import Protocol, Qname, Qtype
 
 
-class MismatchOnUdpHandler(ResponseHandler):
+class MismatchedIdOnUdpHandler(ResponseHandler):
     """
-    Spoof UDP queries for trigger.example./A with a properly-formed
-    response whose DNS message id does not match the request.  Answer
-    the same query normally on TCP using the zone data prepared by the
-    framework.
+    Simulate Kaminsky-style off-path spoofing: answer every UDP query for
+    trigger.example./A with the correct response prepared from zone data,
+    but with a deliberately flipped DNS message id.  TCP queries do not
+    match this handler and are answered from zone data as usual, so a
+    resolver that escalates to TCP on the first id mismatch still gets
+    the correct answer.
     """
 
-    matcher = Qname("trigger.example.") & Qtype(dns.rdatatype.A)
+    matcher = (
+        Qname("trigger.example.") & Qtype(dns.rdatatype.A) & Protocol(DnsProtocol.UDP)
+    )
 
     async def get_responses(
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
-        if qctx.protocol == DnsProtocol.UDP:
-            qctx.response.id = qctx.query.id ^ 0xFFFF
-            yield DnsResponseSend(qctx.response)
-        else:
-            yield DnsResponseSend(qctx.response)
+        qctx.response.id = qctx.query.id ^ 0xFFFF
+        yield DnsResponseSend(qctx.response)
 
 
 def main() -> None:
     server = AsyncDnsServer()
-    server.install_response_handler(MismatchOnUdpHandler())
+    server.install_response_handlers(MismatchedIdOnUdpHandler())
     server.run()
 
 
