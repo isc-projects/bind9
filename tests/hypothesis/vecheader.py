@@ -127,7 +127,7 @@ def cases(draw):
 
 
 def contents(header):
-    return dict(zip(header.records, header.offline))
+    return dict(zip(header.records, header.offline, strict=True))
 
 
 def check_header(response, expected, metadata, owner, rrtype):

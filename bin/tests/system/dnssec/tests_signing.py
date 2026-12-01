@@ -299,9 +299,7 @@ def test_cds_signing():
 
     # check that a non-matching CDS record is accepted with a
     # matching CDS record. first, generate a DNSKEY with different flags:
-    badksk = type(ksk)(
-        ksk.rdclass, ksk.rdtype, ksk.flags + 1, ksk.protocol, ksk.algorithm, ksk.key
-    )
+    badksk = ksk.replace(flags=ksk.flags + 1)
     up = update.UpdateMessage("cds-update.secure.")
     badds = dnssec.make_ds("cds-update.secure.", badksk, 2)
     up.delete("cds-update.secure.", "CDS")
@@ -379,9 +377,7 @@ def test_cdnskey_signing():
 
     # check that a non-matching CDNSKEY record is accepted with a
     # matching CDNSKEY record. first, generate a DNSKEY with different flags:
-    badksk = type(ksk)(
-        ksk.rdclass, ksk.rdtype, ksk.flags + 1, ksk.protocol, ksk.algorithm, ksk.key
-    )
+    badksk = ksk.replace(flags=ksk.flags + 1)
     up = update.UpdateMessage("cdnskey-update.secure.")
     up.delete("cdnskey-update.secure.", "CDNSKEY")
     up.add("cdnskey-update.secure.", 1, "CDNSKEY", str(ksk))

@@ -96,7 +96,7 @@ ignore_names = [
 ]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 lint.select = [
   # import order
   "I",
@@ -109,9 +109,21 @@ lint.select = [
   "UP007",
   "UP035",
   "UP045",
+  # datetime.UTC alias
+  "UP017",
+  # TimeoutError aliases
+  "UP041",
+  # __enter__ and friends return Self
+  "PYI034",
+  # __exit__ star-args are object
+  "PYI036",
   # f-strings
   "UP031",
   "UP032",
+  # nested with statements
+  "SIM117",
+  # zip() without strict=
+  "B905",
 ]
 extend-exclude = [
   "bin/tests/system/vulture_ignore_list.py",

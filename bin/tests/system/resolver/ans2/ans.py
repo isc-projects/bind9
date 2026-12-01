@@ -111,7 +111,9 @@ class ZoneVersionHandler(ResponseHandler):
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
         qctx.response.authority.append(soa("."))
-        zoneversion_opt = dns.edns.GenericOption(19, bytes.fromhex("000101022304"))  # type: ignore
+        zoneversion_opt = dns.edns.GenericOption(
+            dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
+        )
         qctx.response.use_edns(edns=0, options=[zoneversion_opt])
         yield DnsResponseSend(qctx.response, authoritative=False)
 

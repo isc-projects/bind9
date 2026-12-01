@@ -60,8 +60,9 @@ def test_tat_queries(ns1, ns6):
 
     # check that KEY-TAG (ednsopt 14) trust-anchor-telemetry queries are
     # logged. this matches "dig . dnskey +ednsopt=KEY-TAG:ffff":
+    key_tag_opt = edns.OptionType.make(14)
     msg = isctest.query.create(".", "DNSKEY")
-    opt = edns.GenericOption(14, b"\xff\xff")
+    opt = edns.GenericOption(key_tag_opt, b"\xff\xff")
     msg.use_edns(edns=True, options=[opt])
     pattern = Re("trust-anchor-telemetry './IN' from .* 65535")
     with ns1.watch_log_from_here() as watcher:
@@ -72,8 +73,8 @@ def test_tat_queries(ns1, ns6):
     # leak memory, by stopping and restarting the server (a memory leak
     # would trigger a core dump).
     msg = isctest.query.create(".", "DNSKEY")
-    opt1 = edns.GenericOption(14, b"\xff\xff")
-    opt2 = edns.GenericOption(14, b"\xff\xfe")
+    opt1 = edns.GenericOption(key_tag_opt, b"\xff\xff")
+    opt2 = edns.GenericOption(key_tag_opt, b"\xff\xfe")
     msg.use_edns(edns=True, options=[opt2, opt1])
     pattern = Re("trust-anchor-telemetry './IN' from .* 65534")
     with ns1.watch_log_from_here() as watcher:

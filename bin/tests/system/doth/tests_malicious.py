@@ -10,13 +10,13 @@
 # information regarding copyright ownership.
 
 import socket
-import ssl
 
 from h2.config import H2Configuration
 from h2.connection import H2Connection
 from h2.settings import SettingCodes
 
 import dns.message
+import dns.query
 
 import isctest.mark
 
@@ -31,10 +31,9 @@ def test_settings_frame_flood(ns1, named_httpsport):
     wire = msg.to_wire()
 
     with socket.create_connection((ns1.ip, named_httpsport), timeout=10) as sock:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        ctx.set_alpn_protocols(["h2"])
+        ctx = dns.query.make_ssl_context(
+            verify=False, check_hostname=False, alpns=["h2"]
+        )
 
         with ctx.wrap_socket(sock, server_hostname=ns1.ip) as tls:
             config = H2Configuration(client_side=True, header_encoding="utf-8")

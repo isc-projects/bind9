@@ -41,7 +41,7 @@ def write_case(
         template="ns2/named.case.conf.j2.manual",
     )
 
-    for name, triggers in zip(names, zones):
+    for name, triggers in zip(names, zones, strict=True):
         triggers = [qname(t) if isinstance(t, int) else t for t in triggers]
         templates.render(
             f"ns2/db.{name}",

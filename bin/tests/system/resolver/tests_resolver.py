@@ -51,17 +51,13 @@ def test_any_udp_server_cookie():
     # A valid server cookie proves that the client address is not
     # spoofed, so the ANY query is answered over UDP.  Get the server
     # cookie with a query of another type first.
-    client_cookie = dns.edns.GenericOption(dns.edns.OptionType.COOKIE, b"\x01" * 8)
+    client_cookie = dns.edns.CookieOption(client=b"\x01" * 8, server=b"")
     msg = isctest.query.create("mx-only.tld.", "MX", rd=False, dnssec=False)
     msg.use_edns(edns=0, options=[client_cookie])
     res = isctest.query.udp(msg, "10.53.0.4")
     isctest.check.noerror(res)
-    cookies = [
-        option.to_wire()
-        for option in res.options
-        if option.otype == dns.edns.OptionType.COOKIE
-    ]
-    assert len(cookies) == 1 and len(cookies[0]) > 8, res
+    cookies = res.get_options(dns.edns.OptionType.COOKIE)
+    assert len(cookies) == 1 and cookies[0].server, res
 
     # A client cookie alone proves nothing.
     msg = isctest.query.create("mx-only.tld.", "ANY", rd=False, dnssec=False)
@@ -71,9 +67,8 @@ def test_any_udp_server_cookie():
     isctest.check.tcflag(res)
     isctest.check.empty_answer(res)
 
-    full_cookie = dns.edns.GenericOption(dns.edns.OptionType.COOKIE, cookies[0])
     msg = isctest.query.create("mx-only.tld.", "ANY", rd=False, dnssec=False)
-    msg.use_edns(edns=0, options=[full_cookie])
+    msg.use_edns(edns=0, options=cookies)
     res = isctest.query.udp(msg, "10.53.0.4")
     isctest.check.noerror(res)
     isctest.check.notcflag(res)

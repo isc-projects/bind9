@@ -9,9 +9,7 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-import dns.rdataclass
 import dns.rdatatype
-import dns.rdtypes.ANY.RRSIG
 import dns.zone
 
 from isctest.run import EnvCmd
@@ -20,20 +18,8 @@ import isctest
 
 
 def duplicate_rrsig(rdata, i):
-    return dns.rdtypes.ANY.RRSIG.RRSIG(
-        rdclass=rdata.rdclass,
-        rdtype=rdata.rdtype,
-        type_covered=rdata.type_covered,
-        algorithm=rdata.algorithm,
-        labels=rdata.labels,
-        # increment orig TTL so the rdataset isn't treated as identical record by dnspython
-        original_ttl=rdata.original_ttl + i,
-        expiration=rdata.expiration,
-        inception=rdata.inception,
-        key_tag=rdata.key_tag,
-        signer=rdata.signer,
-        signature=rdata.signature,
-    )
+    # increment orig TTL so the rdataset isn't treated as identical record by dnspython
+    return rdata.replace(original_ttl=rdata.original_ttl + i)
 
 
 def bootstrap():
@@ -56,13 +42,12 @@ def bootstrap():
         f"{zone}: duplicate the RRSIG(NSEC) to exceed max-records-per-type"
     )
     zone = dns.zone.from_file(f"ns2/{signedfile}", origin=zone)
-    for node in zone.values():
-        rrsig_rdataset = node.find_rdataset(
-            dns.rdataclass.IN, dns.rdatatype.RRSIG, dns.rdatatype.NSEC
-        )
-        orig = rrsig_rdataset[0]
-        rrsig_rdataset.add(duplicate_rrsig(orig, 1))
-        rrsig_rdataset.add(duplicate_rrsig(orig, 2))
+    with zone.writer() as txn:
+        for name, ttl, rrsig in zone.iterate_rdatas(
+            dns.rdatatype.RRSIG, dns.rdatatype.NSEC
+        ):
+            txn.add(name, ttl, duplicate_rrsig(rrsig, 1))
+            txn.add(name, ttl, duplicate_rrsig(rrsig, 2))
     zone.to_file(f"ns2/{signedfile}", sorted=True)
 
     return {

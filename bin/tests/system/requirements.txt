@@ -1,6 +1,6 @@
 ### Test requirements
 
-dnspython==2.8.0
+dnspython[dnssec]==2.9.0
 
 cryptography
 gssapi

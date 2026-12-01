@@ -25,7 +25,20 @@ import pytest
 
 pytest.register_assert_rewrite("isctest")
 
+# Check the prerequisites before importing isctest, which itself fails to
+# import on an older Python or misbehaves with an older dnspython.
+if sys.version_info < (3, 11):
+    raise RuntimeError("Python 3.11 or newer is required to run system tests.")
+
 # pylint: disable=wrong-import-position
+import dns.version
+
+if (dns.version.MAJOR, dns.version.MINOR, dns.version.MICRO) < (2, 9, 0):
+    raise RuntimeError(
+        "dnspython 2.9.0 or newer is required to run system tests "
+        f"(found {dns.version.version})."
+    )
+
 from isctest.vars.build import SYSTEM_TEST_DIR_GIT_PATH
 
 import isctest
@@ -91,9 +104,6 @@ except ImportError:
 
 
 def pytest_configure(config):  # pylint: disable=unused-argument
-    if sys.version_info < (3, 10):
-        raise RuntimeError("Python 3.10 or newer is required to run system tests.")
-
     isctest.log.init_conftest_logger()
     isctest.log.avoid_duplicated_logs()
     isctest.check.is_executable(

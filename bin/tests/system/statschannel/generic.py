@@ -10,7 +10,7 @@
 # information regarding copyright ownership.
 
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from time import sleep
 
@@ -27,7 +27,7 @@ FMT = "%Y-%m-%dT%H:%M:%S%z"
 # The constants were taken from BIND 9 source code (lib/dns/zone.c)
 max_refresh = timedelta(seconds=2419200)  # 4 weeks
 max_expires = timedelta(seconds=14515200)  # 24 weeks
-dayzero = datetime.fromtimestamp(0, timezone.utc).replace(microsecond=0)
+dayzero = datetime.fromtimestamp(0, UTC).replace(microsecond=0)
 
 # Wait for the secondary zone files to appear to extract their mtime
 MAX_SECONDARY_ZONE_WAITTIME_SEC = 5
@@ -51,7 +51,7 @@ def check_loaded(loaded, expected, now):
 
 
 def check_zone_timers(loaded, expires, refresh, loaded_exp):
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     # Sanity checks the zone timers values
     if expires is not None:
         check_expires(expires, now, now + max_expires)
@@ -80,7 +80,7 @@ def zone_mtime(zonedir, name):
     except FileNotFoundError:
         return dayzero
 
-    mtime = datetime.fromtimestamp(si.st_mtime, timezone.utc).replace(microsecond=0)
+    mtime = datetime.fromtimestamp(si.st_mtime, UTC).replace(microsecond=0)
 
     return mtime
 
@@ -165,7 +165,9 @@ def create_expected(data):
 
 
 def update_expected(expected, key, msg):
-    msg_len = len(msg.to_wire())
+    # Message.to_wire(), which dns.query calls on send, records the exact
+    # octets in Message.wire, so size requests after they have been sent
+    msg_len = len(msg.wire)
     bucket_num = (msg_len // 16) * 16
     bucket = f"{bucket_num}-{bucket_num + 15}"
 
@@ -209,30 +211,30 @@ def test_traffic(fetch_traffic, **kwargs):
     exp = create_expected(data)
 
     msg = create_msg("short.example.", "TXT")
-    update_expected(exp, "dns-udp-requests-sizes-received-ipv4", msg)
     ans = isctest.query.udp(msg, statsip, attempts=1)
     isctest.check.noerror(ans)
+    update_expected(exp, "dns-udp-requests-sizes-received-ipv4", msg)
     update_expected(exp, "dns-udp-responses-sizes-sent-ipv4", ans)
     wait_for_traffic(fetch_traffic, statsip, statsport, exp)
 
     msg = create_msg("long.example.", "TXT")
-    update_expected(exp, "dns-udp-requests-sizes-received-ipv4", msg)
     ans = isctest.query.udp(msg, statsip, attempts=1)
     isctest.check.noerror(ans)
+    update_expected(exp, "dns-udp-requests-sizes-received-ipv4", msg)
     update_expected(exp, "dns-udp-responses-sizes-sent-ipv4", ans)
     wait_for_traffic(fetch_traffic, statsip, statsport, exp)
 
     msg = create_msg("short.example.", "TXT")
-    update_expected(exp, "dns-tcp-requests-sizes-received-ipv4", msg)
     ans = isctest.query.tcp(msg, statsip, attempts=1)
     isctest.check.noerror(ans)
+    update_expected(exp, "dns-tcp-requests-sizes-received-ipv4", msg)
     update_expected(exp, "dns-tcp-responses-sizes-sent-ipv4", ans)
     wait_for_traffic(fetch_traffic, statsip, statsport, exp)
 
     msg = create_msg("long.example.", "TXT")
-    update_expected(exp, "dns-tcp-requests-sizes-received-ipv4", msg)
     ans = isctest.query.tcp(msg, statsip, attempts=1)
     isctest.check.noerror(ans)
+    update_expected(exp, "dns-tcp-requests-sizes-received-ipv4", msg)
     update_expected(exp, "dns-tcp-responses-sizes-sent-ipv4", ans)
     wait_for_traffic(fetch_traffic, statsip, statsport, exp)
 

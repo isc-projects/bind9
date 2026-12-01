@@ -52,7 +52,7 @@ class RawFormatHeader(dict):
         header = struct.Struct(">IIIIII")
         with open(file_name, "rb") as data:
             header_data = data.read(header.size)
-        super().__init__(zip(self.fields, header.unpack_from(header_data)))
+        super().__init__(zip(self.fields, header.unpack_from(header_data), strict=True))
 
 
 def test_unsigned_serial_number():

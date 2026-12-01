@@ -176,24 +176,24 @@ def test_named_shutdown(kill_method):
     named_cmdline = isctest.run.get_named_cmdline(cfg_dir)
     instance = isctest.instance.NamedInstance("resolver", num=3)
 
-    with open(os.path.join(cfg_dir, "named.run"), "ab") as named_log:
-        with subprocess.Popen(
-            named_cmdline, cwd=cfg_dir, stderr=named_log
-        ) as named_proc:
-            try:
-                isctest.check.named_alive(named_proc, resolver_ip)
-                do_work(
-                    named_proc,
-                    resolver_ip,
-                    instance,
-                    kill_method,
-                    n_workers=12,
-                    n_queries=16,
-                )
-                assert wait_for_proc_termination(named_proc)
-                assert named_proc.returncode == 0, "named crashed"
-            finally:  # Ensure named is terminated in case of an exception
-                named_proc.kill()
+    with (
+        open(os.path.join(cfg_dir, "named.run"), "ab") as named_log,
+        subprocess.Popen(named_cmdline, cwd=cfg_dir, stderr=named_log) as named_proc,
+    ):
+        try:
+            isctest.check.named_alive(named_proc, resolver_ip)
+            do_work(
+                named_proc,
+                resolver_ip,
+                instance,
+                kill_method,
+                n_workers=12,
+                n_queries=16,
+            )
+            assert wait_for_proc_termination(named_proc)
+            assert named_proc.returncode == 0, "named crashed"
+        finally:  # Ensure named is terminated in case of an exception
+            named_proc.kill()
 
 
 @pytest.mark.parametrize("retired_view", [False, True])
@@ -219,50 +219,51 @@ def test_shutdown_pending_forward(retired_view, kill_method, templates, named_po
             result += chunk
         return result
 
-    with socket.socket() as primary, socket.socket(
-        socket.AF_INET, socket.SOCK_DGRAM
-    ) as client:
+    with (
+        socket.socket() as primary,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client,
+    ):
         primary.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         primary.bind(("10.53.0.4", named_port))
         primary.listen()
         primary.settimeout(10)
         client.settimeout(0.2)
-        with open(f"{cfg_dir}/named.run", "ab") as log:
-            with subprocess.Popen(
+        with (
+            open(f"{cfg_dir}/named.run", "ab") as log,
+            subprocess.Popen(
                 isctest.run.get_named_cmdline(cfg_dir), cwd=cfg_dir, stderr=log
-            ) as proc:
-                try:
-                    isctest.check.named_alive(proc, "10.53.0.3")
-                    update = dns.update.Update("forward.test")
-                    update.add("pending", 300, "A", "192.0.2.1")
-                    client.sendto(update.to_wire(), ("10.53.0.3", named_port))
-                    connection, _ = primary.accept()
-                    with connection:
-                        connection.settimeout(10)
-                        length = struct.unpack("!H", receive_exact(connection, 2))[0]
-                        forwarded = dns.message.from_wire(
-                            receive_exact(connection, length)
+            ) as proc,
+        ):
+            try:
+                isctest.check.named_alive(proc, "10.53.0.3")
+                update = dns.update.Update("forward.test")
+                update.add("pending", 300, "A", "192.0.2.1")
+                client.sendto(update.to_wire(), ("10.53.0.3", named_port))
+                connection, _ = primary.accept()
+                with connection:
+                    connection.settimeout(10)
+                    length = struct.unpack("!H", receive_exact(connection, 2))[0]
+                    forwarded = dns.message.from_wire(receive_exact(connection, length))
+                    assert forwarded.opcode() == dns.opcode.UPDATE
+                    assert forwarded.question == update.question
+                    if retired_view:
+                        templates.render(f"{cfg_dir}/named.conf", {"retired": True})
+                        instance.rndc("reconfig")
+                        # Prove the old view is no longer in the active config.
+                        result = instance.rndc(
+                            "showzone forward.test IN original",
+                            raise_on_exception=False,
                         )
-                        assert forwarded.opcode() == dns.opcode.UPDATE
-                        assert forwarded.question == update.question
-                        if retired_view:
-                            templates.render(f"{cfg_dir}/named.conf", {"retired": True})
-                            instance.rndc("reconfig")
-                            # Prove the old view is no longer in the active config.
-                            result = instance.rndc(
-                                "showzone forward.test IN original",
-                                raise_on_exception=False,
-                            )
-                            assert result.rc != 0
-                        # The operation must still be outstanding at shutdown.
-                        with pytest.raises(socket.timeout):
-                            client.recv(65535)
-                        if kill_method == "rndc":
-                            instance.rndc("stop")
-                        else:
-                            proc.terminate()
-                        assert proc.wait(timeout=10) == 0
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-                        proc.wait()
+                        assert result.rc != 0
+                    # The operation must still be outstanding at shutdown.
+                    with pytest.raises(socket.timeout):
+                        client.recv(65535)
+                    if kill_method == "rndc":
+                        instance.rndc("stop")
+                    else:
+                        proc.terminate()
+                    assert proc.wait(timeout=10) == 0
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
