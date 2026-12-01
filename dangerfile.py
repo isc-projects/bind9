@@ -335,9 +335,8 @@ try:
     ans_py_reviewers = re.split(r"[,\s]+", os.environ["DANGER_ANS_PY_REVIEWERS"])
 except KeyError:
     ans_py_reviewers = []
-approved_by = [u["user"]["username"] for u in approvals.approved_by if "user" in u]
-approved_by_ans_py_reviewers = set(ans_py_reviewers) & set(approved_by)
-needs_review = ans_py_changes and ans_py_reviewers and not approved_by_ans_py_reviewers
+
+needs_review = ans_py_changes and ans_py_reviewers and "ans.py OK" not in mr_labels
 
 if needs_review and not is_backport:
     message(
