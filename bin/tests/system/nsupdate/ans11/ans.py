@@ -10,7 +10,6 @@
 # information regarding copyright ownership.
 
 import dns.rcode
-import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
@@ -36,24 +35,14 @@ def soa() -> dns.rrset.RRset:
     )
 
 
-def sig_rdata(covers: dns.rdatatype.RdataType) -> dns.rdata.Rdata:
-    """
-    dnspython cannot parse the legacy SIG (24) type from text; parse the
-    text as RRSIG (46), which shares its wire format, and re-wrap as SIG.
-    """
+def sig(covers: dns.rdatatype.RdataType) -> dns.rrset.RRset:
     covered = dns.rdatatype.to_text(covers)
-    text = f"{covered} 6 2 600 20260331170000 20260318160000 21831 . 0000"
-    rrsig = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.RRSIG, text)
-    wire = rrsig.to_digestable()
-    return dns.rdata.from_wire(dns.rdataclass.IN, dns.rdatatype.SIG, wire, 0, len(wire))
-
-
-def sig(owner: str = f"host.{ZONE}") -> dns.rrset.RRset:
-    return dns.rrset.from_rdata(
-        owner,
+    return dns.rrset.from_text(
+        f"host.{ZONE}",
         600,
-        sig_rdata(dns.rdatatype.A),
-        sig_rdata(dns.rdatatype.MX),
+        dns.rdataclass.IN,
+        dns.rdatatype.SIG,
+        f"{covered} 6 2 600 20260331170000 20260318160000 21831 . 0000",
     )
 
 
@@ -75,7 +64,10 @@ class SigAxfrHandler(AxfrHandler):
     zone_contents = [
         rrset(ZONE, dns.rdatatype.NS, NS_NAME),
         rrset(NS_NAME, dns.rdatatype.A, ANS11.ip),
-        sig(),
+        # dnspython rejects SIG rdatas with different covered types in one
+        # RRset, so each gets its own; on the wire they are separate RRs anyway.
+        sig(dns.rdatatype.A),
+        sig(dns.rdatatype.MX),
     ]
     final_soa = soa()
 

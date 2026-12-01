@@ -63,10 +63,9 @@ class WithCookie(Matcher):
         return self._matched_cookie
 
     def match(self, qctx: QueryContext) -> bool:
-        for option in qctx.query.options:
-            if isinstance(option, dns.edns.CookieOption):
-                self._matched_cookie = option
-                return True
+        for cookie in qctx.query.get_options(dns.edns.OptionType.COOKIE):
+            self._matched_cookie = cookie
+            return True
         return False
 
     def __str__(self) -> str:

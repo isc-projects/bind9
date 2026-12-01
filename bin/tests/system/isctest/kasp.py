@@ -10,7 +10,7 @@
 # information regarding copyright ownership.
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import total_ordering
 from pathlib import Path
 from re import compile as Re
@@ -32,6 +32,7 @@ import dns.zone
 from isctest.algorithms import ALL_ALGORITHMS_BY_NUM, ECDSAP256SHA256, Algorithm
 from isctest.instance import NamedInstance
 from isctest.run import EnvCmd
+from isctest.text import FlexPattern
 from isctest.zone import FileZoneKey
 
 import isctest.log
@@ -126,9 +127,7 @@ class KeyTimingMetadata:
     def __init__(self, timestamp: str):
         if int(timestamp) <= 0:
             raise ValueError(f'invalid timing metadata value: "{timestamp}"')
-        self.value = datetime.strptime(timestamp, self.FORMAT).replace(
-            tzinfo=timezone.utc
-        )
+        self.value = datetime.strptime(timestamp, self.FORMAT).replace(tzinfo=UTC)
 
     def __repr__(self):
         return self.value.strftime(self.FORMAT)
@@ -169,7 +168,7 @@ class KeyTimingMetadata:
     @staticmethod
     def now() -> "KeyTimingMetadata":
         result = KeyTimingMetadata.__new__(KeyTimingMetadata)
-        result.value = datetime.now(timezone.utc)
+        result.value = datetime.now(UTC)
         return result
 
 
@@ -397,8 +396,7 @@ class Key(FileZoneKey):
         regex = rf";\s+{metadata}:\s+(\d+).*"
         with open(self.keyfile, "r", encoding="utf-8") as file:
             for line in file:
-                match = re.match(regex, line)
-                if match is not None:
+                if match := re.match(regex, line):
                     try:
                         return KeyTimingMetadata(match.group(1))
                     except ValueError:
@@ -421,8 +419,7 @@ class Key(FileZoneKey):
             regex = rf";\s+{metadata}:\s+(\S+).*"
         with open(file, "r", encoding="utf-8") as fp:
             for line in fp:
-                match = re.match(regex, line)
-                if match is not None:
+                if match := re.match(regex, line):
                     value = match.group(1)
                     break
         if must_exist and value == "undefined":
@@ -1551,8 +1548,7 @@ def next_key_event_equals(server, zone, next_event):
     maxval = val + NEXT_KEY_EVENT_THRESHOLD
     with open(f"{server.identifier}/named.run", "r", encoding="utf-8") as fp:
         for line in fp:
-            match = re.match(waitfor, line)
-            if match is not None:
+            if match := re.match(waitfor, line):
                 nextval = int(match.group(1))
                 if minval <= nextval <= maxval:
                     next_found = True
@@ -1580,14 +1576,12 @@ def keydir_to_keylist(
     if keydir is None:
         regex = rf"(K{zone}\.\+.*\+.*)\.key"
         for filename in glob.glob(f"K{zone}.+*+*.key"):
-            match = re.match(regex, filename)
-            if match is not None:
+            if match := re.match(regex, filename):
                 all_keys.append(Key(match.group(1)))
     else:
         regex = rf"{keydir}/(K{zone}\.\+.*\+.*)\.key"
         for filename in glob.glob(f"{keydir}/K{zone}.+*+*.key"):
-            match = re.match(regex, filename)
-            if match is not None:
+            if match := re.match(regex, filename):
                 all_keys.append(Key(match.group(1), keydir))
 
     states = ["GoalState", "DNSKEYState", "KRRSIGState", "ZRRSIGState", "DSState"]
@@ -1709,7 +1703,7 @@ def wait_keymgr_done(server: NamedInstance, zone: str, reconfig: bool = False) -
     """
     Block and wait until the keymgr is done processing zone.
     """
-    messages = []
+    messages: list[FlexPattern] = []
     if reconfig:
         messages.append("received control channel command 'reconfig'")
     messages.append(f"keymgr: {zone} done")

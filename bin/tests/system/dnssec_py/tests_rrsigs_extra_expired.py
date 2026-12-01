@@ -33,8 +33,6 @@ def bootstrap():
     zone.add_keys()
     zone.render()
 
-    signed_path = str(zone.path_signed)
-
     # create valid but expired signatures
     expired_rdata = set()
     now = int(time.time())
@@ -42,19 +40,20 @@ def bootstrap():
     end = now - 10000
     for i in range(2):
         zone.sign(f"-s {start - i} -e {end - i}")
-        expired = dns.zone.from_file(signed_path, origin="rrsigs-extra-expired.")
+        expired = dns.zone.from_file(zone.path_signed, origin="rrsigs-extra-expired.")
         rdataset = expired.get_rdataset("a", "RRSIG", "A")
         expired_rdata.add(rdataset.pop())
 
     # sign zone with valid sigs
     zone.sign()
-    valid = dns.zone.from_file(signed_path, origin="rrsigs-extra-expired.")
-    rdataset = valid.find_rdataset("a", "RRSIG", "A")
+    valid = dns.zone.from_file(zone.path_signed, origin="rrsigs-extra-expired.")
 
     # add the expired RRSIGs for a.rrsigs-extra-expired
-    for rd in expired_rdata:
-        rdataset.add(rd)
-    valid.to_file(signed_path)
+    with valid.writer() as txn:
+        ttl = txn.get("a", "RRSIG", "A").ttl
+        for rd in expired_rdata:
+            txn.add("a", ttl, rd)
+    valid.to_file(zone.path_signed)
 
     root = configure_root([zone])
     return {

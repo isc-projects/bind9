@@ -24,6 +24,7 @@ import dns.name
 import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
+import dns.rrset
 import dns.zone
 import pytest
 
@@ -59,16 +60,11 @@ def bootstrap():
     def generate_keys():
         algorithm = dns.dnssec.Algorithm.RSASHA256
         ksk_private_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
-        try:
-            ksk_dnskey = dns.dnssec.make_dnskey(
-                public_key=ksk_private_key.public_key(),
-                algorithm=algorithm,
-                flags=Flag.ZONE | Flag.SEP,
-            )
-        except ImportError as exc:
-            # if the cryptography package is too old, the make_dnskey() function
-            # will raise ImportError at runtime
-            pytest.skip(f"{exc}")
+        ksk_dnskey = dns.dnssec.make_dnskey(
+            public_key=ksk_private_key.public_key(),
+            algorithm=algorithm,
+            flags=Flag.ZONE | Flag.SEP,
+        )
         return ksk_private_key, ksk_dnskey
 
     def gen_and_sign(name, nsec3=False):
@@ -78,7 +74,7 @@ def bootstrap():
         zone.render()
 
         # read the rendered zone
-        zoneobj = dns.zone.from_file(str(zone.path_unsigned), origin=f"{name}.")
+        zoneobj = dns.zone.from_file(zone.path_unsigned, origin=f"{name}.")
         lifetime = 30 * 86400
 
         # sign the zone
@@ -91,46 +87,34 @@ def bootstrap():
                 add_dnskey=True,
                 deterministic=False,  # for OpenSSL<3.2.0 compat
             )
+            # This generates an NSEC3 record for the apex, so that we can
+            # verify a zone with both a valid and invalid NSEC3PARAM record.
+            if nsec3:
+                origin = dns.name.from_text(f"{name}.")
+                hashname = dns.dnssec.nsec3_hash(
+                    origin, salt=b"", iterations=0, algorithm=NSEC3Hash.SHA1
+                )
+                nsec3rdata = dns.rdata.from_text(
+                    rdclass=dns.rdataclass.IN,
+                    rdtype=dns.rdatatype.NSEC3,
+                    tok=f"1 0 0 - {hashname} SOA NS A NSEC3PARAM DNSKEY RRSIG",
+                )
+                nsec3_owner = dns.name.from_text(f"{hashname}.{name}.")
+                nsec3_rrset = dns.rrset.from_rdata(nsec3_owner, 300, nsec3rdata)
 
-        # This generates an NSEC3 record for the apex, so that we can
-        # verify a zone with both a valid and invalid NSEC3PARAM record.
-        if nsec3:
-            origin = dns.name.from_text(f"{name}.")
-            hashname = dns.dnssec.nsec3_hash(
-                origin, salt=b"", iterations=0, algorithm=NSEC3Hash.SHA1
-            )
-            nsec3rdata = dns.rdata.from_text(
-                rdclass=dns.rdataclass.IN,
-                rdtype=dns.rdatatype.NSEC3,
-                tok=f"1 0 0 - {hashname} SOA NS A NSEC3PARAM DNSKEY RRSIG",
-            )
-            nsec3_owner = dns.name.from_text(f"{hashname}.{name}.")
-            node = zoneobj.find_node(nsec3_owner, create=True)
-            nsec3_rrset = node.find_rdataset(
-                rdclass=dns.rdataclass.IN, rdtype=dns.rdatatype.NSEC3, create=True
-            )
-            nsec3_rrset.ttl = 300
-            nsec3_rrset.add(nsec3rdata)
+                inception = int(time.time()) - 30
+                nsec3_sigdata = dns.dnssec.sign(
+                    rrset=nsec3_rrset,
+                    private_key=ksk_private_key,
+                    signer=origin,
+                    dnskey=ksk_dnskey,
+                    inception=inception,
+                    lifetime=lifetime,
+                )
+                txn.add(nsec3_rrset)
+                txn.add(nsec3_owner, 300, nsec3_sigdata)
 
-            inception = int(time.time()) - 30
-            nsec3_sigdata = dns.dnssec.sign(
-                rrset=(nsec3_owner, nsec3_rrset),
-                private_key=ksk_private_key,
-                signer=origin,
-                dnskey=ksk_dnskey,
-                inception=inception,
-                lifetime=lifetime,
-            )
-            nsec3_rrsig = node.find_rdataset(
-                rdclass=dns.rdataclass.IN,
-                rdtype=dns.rdatatype.RRSIG,
-                covers=dns.rdatatype.NSEC3,
-                create=True,
-            )
-            nsec3_rrsig.ttl = 300
-            nsec3_rrsig.add(nsec3_sigdata)
-
-        zoneobj.to_file(str(zone.path_signed))
+        zoneobj.to_file(zone.path_signed)
 
         return zone
 

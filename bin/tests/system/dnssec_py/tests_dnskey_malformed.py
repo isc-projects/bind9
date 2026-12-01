@@ -21,7 +21,6 @@ import dns.dnssec
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
-import dns.rdtypes.ANY.RRSIG
 import dns.zone
 import pytest
 
@@ -37,16 +36,11 @@ pytestmark = DNSSEC_PY_MARK
 def generate_key():
     algorithm = dns.dnssec.Algorithm.ECDSAP384SHA384
     ksk_private_key = ec.generate_private_key(ec.SECP384R1())
-    try:
-        ksk_dnskey = dns.dnssec.make_dnskey(
-            public_key=ksk_private_key.public_key(),
-            algorithm=algorithm,
-            flags=Flag.ZONE | Flag.SEP,
-        )
-    except ImportError as exc:
-        # if the cryptography package is too old, the make_dnskey() function
-        # will raise ImportError at runtime
-        pytest.skip(f"{exc}")
+    ksk_dnskey = dns.dnssec.make_dnskey(
+        public_key=ksk_private_key.public_key(),
+        algorithm=algorithm,
+        flags=Flag.ZONE | Flag.SEP,
+    )
     return ksk_private_key, ksk_dnskey
 
 
@@ -54,20 +48,10 @@ MALFORMED_ZSK_KEY_TAG = 20071
 
 
 def create_malformed_rr(rr, n=0):
-    malformed_rr = dns.rdtypes.ANY.RRSIG.RRSIG(
-        rdclass=rr.rdclass,
-        rdtype=rr.rdtype,
-        type_covered=rr.type_covered,
-        algorithm=rr.algorithm,
-        labels=rr.labels,
+    return rr.replace(
         original_ttl=rr.original_ttl - n,  # edit TTL so multiple RRSIGs can be added
-        expiration=rr.expiration,
-        inception=rr.inception,
         key_tag=MALFORMED_ZSK_KEY_TAG,  # overwrite with the malformed ZSKs
-        signer=rr.signer,
-        signature=rr.signature,
     )
-    return malformed_rr
 
 
 def bootstrap():
@@ -85,7 +69,7 @@ def bootstrap():
     zone.render()
 
     # read the rendered zone
-    zoneobj = dns.zone.from_file(str(zone.path_unsigned), origin="dnskey-malformed.")
+    zoneobj = dns.zone.from_file(zone.path_unsigned, origin="dnskey-malformed.")
 
     # sign the zone (including the malformed ZSKs) with KSK
     with zoneobj.writer() as txn:
@@ -98,21 +82,24 @@ def bootstrap():
             deterministic=False,  # for OpenSSL<3.2.0 compat
         )
 
-    # force use of the malformed ZSKs for invalid-rrsig.dnskey-malformed;
-    # the record only has one invalid RRSIG signed with a malformed ZSK
-    invalid_rrset = zoneobj.get_rdataset("invalid-rrsig", "RRSIG", "A")
-    rr = invalid_rrset.pop()
-    invalid_rrset.add(create_malformed_rr(rr))
+        # force use of the malformed ZSKs for invalid-rrsig.dnskey-malformed;
+        # the record only has one invalid RRSIG signed with a malformed ZSK
+        invalid_rrsigs = txn.get("invalid-rrsig", "RRSIG", "A")
+        txn.replace(
+            "invalid-rrsig", invalid_rrsigs.ttl, create_malformed_rr(invalid_rrsigs[0])
+        )
 
-    # multiple-rrsigs.dnskey-malformed contains a lot of RRSIGs with the same
-    # invalid signature using a malformed key, and one valid RRSIG
-    multiple_rrset = zoneobj.get_rdataset("multiple-rrsigs", "RRSIG", "A")
-    rr = multiple_rrset.pop()
-    for i in range(99):
-        multiple_rrset.add(create_malformed_rr(rr, i))
-    multiple_rrset.add(rr)
+        # multiple-rrsigs.dnskey-malformed contains a lot of RRSIGs with the same
+        # invalid signature using a malformed key, and one valid RRSIG
+        multiple_rrsigs = txn.get("multiple-rrsigs", "RRSIG", "A")
+        for i in range(99):
+            txn.add(
+                "multiple-rrsigs",
+                multiple_rrsigs.ttl,
+                create_malformed_rr(multiple_rrsigs[0], i),
+            )
 
-    zoneobj.to_file(str(zone.path_signed))
+    zoneobj.to_file(zone.path_signed)
 
     root = configure_root([zone])
     ksk_key_b64 = base64.b64encode(ksk_dnskey.key).decode()

@@ -88,9 +88,7 @@ def test_servfail_with_ede22():
     isctest.check.servfail(res)
     isctest.check.ede(res, dns.edns.EDECode.NO_REACHABLE_AUTHORITY)
     assert not any(
-        opt.otype == dns.edns.OptionType.EDE
-        and opt.code == dns.edns.EDECode.STALE_ANSWER
-        for opt in res.options
+        opt.code == dns.edns.EDECode.STALE_ANSWER for opt in res.extended_errors()
     ), "unexpected stale-answer EDE in SERVFAIL response"
     assert len(res.answer) == 0
 

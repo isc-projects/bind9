@@ -19,8 +19,7 @@ import isctest
 @pytest.fixture
 def gnutls_cli_executable():
     # Ensure gnutls-cli is available.
-    executable = shutil.which("gnutls-cli")
-    if not executable:
+    if not (executable := shutil.which("gnutls-cli")):
         pytest.skip("gnutls-cli not found in PATH")
 
     # Ensure gnutls-cli supports the --logfile command-line option.
@@ -36,8 +35,7 @@ def gnutls_cli_executable():
 @pytest.fixture
 def sslyze_executable():
     # Check whether sslyze is available.
-    executable = shutil.which("sslyze")
-    if not executable:
+    if not (executable := shutil.which("sslyze")):
         pytest.skip("sslyze not found in PATH")
 
     return executable
