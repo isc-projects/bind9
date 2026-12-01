@@ -13,7 +13,6 @@
 .pylintrc			 export-ignore
 .readthedocs.yaml		 export-ignore
 .uncrustify.cfg		 export-ignore
-dangerfile.py			 export-ignore
 /.agents			 export-ignore
 /.claude			 export-ignore
 /.gitchangelog.rc		 export-ignore
@@ -24,12 +23,13 @@ dangerfile.py			 export-ignore
 /.reuse/**			 export-ignore
 /ci/**				 export-ignore
 /ci/common.ini			-export-ignore
-/ci/tarball.ini			-export-ignore
 /ci/tarball-nosphinx.ini	-export-ignore
+/ci/tarball.ini			-export-ignore
 /cocci				 export-ignore
 /cocci/**			 export-ignore
 /conftools			 export-ignore
 /contrib			 export-ignore
+/dangerfile.py			 export-ignore
 /doc/design			 export-ignore
 /doc/dev			 export-ignore
 /sonar-project.properties	 export-ignore
@@ -37,8 +37,8 @@ dangerfile.py			 export-ignore
 /util/**			 export-ignore
 /util/bindkeys.pl		-export-ignore
 /util/check-make-install.sh.in	-export-ignore
-/util/dtrace.sh			-export-ignore
-/util/meson.build		-export-ignore
-/util/meson-system-test-init.sh	-export-ignore
 /util/check_test_registration.py	-export-ignore
+/util/dtrace.sh			-export-ignore
 /util/meson-dist-package.sh	-export-ignore
+/util/meson-system-test-init.sh	-export-ignore
+/util/meson.build		-export-ignore
