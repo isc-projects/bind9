@@ -30,7 +30,9 @@ import dns.query
 import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
+import dns.rdtypes.ANY.TKEY
 import dns.rrset
+import dns.tsig
 
 
 class CraftedTKEYQuery:
@@ -42,8 +44,16 @@ class CraftedTKEYQuery:
         # Prepare crafted key data
         tkey_data = ASN1Encoder(opts).get_tkey_data()
         # Prepare TKEY RDATA containing crafted key data
-        rdata = dns.rdata.GenericRdata(
-            dns.rdataclass.ANY, dns.rdatatype.TKEY, self._get_tkey_rdata(tkey_data)
+        now = int(time.time())
+        rdata = dns.rdtypes.ANY.TKEY.TKEY(
+            dns.rdataclass.ANY,
+            dns.rdatatype.TKEY,
+            algorithm=dns.tsig.GSS_TSIG,
+            inception=now - 3600,
+            expiration=now + 86400,
+            mode=dns.rdtypes.ANY.TKEY.TKEY.GSSAPI_NEGOTIATION,
+            error=0,
+            key=tkey_data,
         )
         # Prepare TKEY RRset with crafted RDATA (for the ADDITIONAL section)
         rrset = dns.rrset.from_rdata(dns.name.root, dns.rdatatype.TKEY, rdata)
@@ -53,28 +63,6 @@ class CraftedTKEYQuery:
             dns.name.root, dns.rdatatype.TKEY, dns.rdataclass.ANY
         )
         self.msg.additional.append(rrset)
-
-    def _get_tkey_rdata(self, tkey_data: bytes) -> bytes:
-        """
-        Return the RDATA to be used for the TKEY RRset sent in the ADDITIONAL
-        section
-        """
-        tkey_rdata = dns.name.from_text("gss-tsig.").to_wire()  # domain
-        if not tkey_rdata:
-            return b""
-        tkey_rdata += struct.pack(">I", int(time.time()) - 3600)  # inception
-        tkey_rdata += struct.pack(">I", int(time.time()) + 86400)  # expiration
-        tkey_rdata += struct.pack(">H", 3)  # mode
-        tkey_rdata += struct.pack(">H", 0)  # error
-        tkey_rdata += self._with_len(tkey_data)  # key
-        tkey_rdata += struct.pack(">H", 0)  # other size
-        return tkey_rdata
-
-    def _with_len(self, data: bytes) -> bytes:
-        """
-        Return 'data' with its length prepended as a 16-bit big-endian integer
-        """
-        return struct.pack(">H", len(data)) + data
 
 
 class ASN1Encoder:
