@@ -54,7 +54,7 @@ For up-to-date versions and release notes, see
 [https://www.isc.org/download/](https://www.isc.org/download/).
 
 For information about supported platforms, see the
-["Supported Platforms"](doc/arm/platforms.rst) section in the BIND 9
+["Supported Platforms"](doc/arm/platforms.inc.rst) section in the BIND 9
 Administrator Reference Manual.
 
 ### <a name="help"/> Reporting bugs and getting help
@@ -125,7 +125,8 @@ These IP addresses can be configured by running the command
 Some tests require Perl and the `Net::DNS` and/or `IO::Socket::IP` modules,
 and are skipped if these are not available. Some tests require Python
 and the `dnspython` module and are skipped if these are not available.
-See bin/tests/system/README for further details.
+See [bin/tests/system/README.md](bin/tests/system/README.md) for further
+details.
 
 Unit tests are implemented using the CMocka unit testing framework. To build
 them, use the option `-Dcmocka=enabled`. Execution of unit tests is done by the
