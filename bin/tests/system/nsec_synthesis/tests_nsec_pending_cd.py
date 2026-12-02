@@ -10,10 +10,10 @@
 # information regarding copyright ownership.
 
 from nsec_synthesis.common import (
+    ARTIFACTS,
     F004_VICTIM,
     F004_VICTIM_A,
     F004_ZONE,
-    SIGNED_ZONE_MARKS,
     check_forged_nsec,
     f004_bootstrap,
     get_nsec,
@@ -21,11 +21,12 @@ from nsec_synthesis.common import (
 )
 
 import isctest
+import isctest.mark
 
 ATTACKER = f"attacker.{F004_ZONE}"
 POISON_NEXT = f"b.{F004_VICTIM}"
 
-pytestmark = SIGNED_ZONE_MARKS
+pytestmark = [isctest.mark.with_ecdsa_deterministic, ARTIFACTS]
 
 
 def bootstrap():
