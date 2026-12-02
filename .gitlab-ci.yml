@@ -1140,6 +1140,10 @@ cross-version-config-tests:
     untracked: true
     expire_in: "1 day"
     when: always
+  # The nsupdate system test in the baseline release cannot start its ans11
+  # server with dnspython 2.9.x (!12932). Revert once the December releases
+  # are public and the baseline includes the fix.
+  allow_failure: true
 
 # Jobs for regular GCC builds on Alpine Linux 3.24 (amd64)
 
