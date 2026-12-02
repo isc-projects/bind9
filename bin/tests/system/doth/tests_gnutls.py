@@ -10,7 +10,6 @@
 # information regarding copyright ownership.
 
 import selectors
-import struct
 import subprocess
 import time
 
@@ -35,8 +34,7 @@ pytestmark = pytest.mark.extra_artifacts(
 def test_gnutls_cli_query(gnutls_cli_executable, named_tlsport):
     # Prepare the example/SOA query which will be sent over TLS.
     query = isctest.query.create("example.", dns.rdatatype.SOA)
-    query_wire = query.to_wire()
-    query_with_length = struct.pack(">H", len(query_wire)) + query_wire
+    query_with_length = query.to_wire(prepend_length=True)
 
     # Run gnutls-cli.
     gnutls_cli_args = [
