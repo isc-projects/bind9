@@ -2240,6 +2240,123 @@ check_ncache_block(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *header,
 	return ISC_R_SUCCESS;
 }
 
+/*
+ * Decide whether 'newheader' replaces 'oldheader', which is the cached
+ * rdataset of the same type.  If the result is not ISC_R_SUCCESS, the
+ * cache stays unchanged, 'addedrdataset' is bound to 'oldheader', and
+ * the result is the one that add() returns.
+ */
+static isc_result_t
+check_replace(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *oldheader,
+	      dns_slabheader_t *newheader, dns_trust_t trust,
+	      unsigned int options, dns_rdataset_t *addedrdataset,
+	      isc_stdtime_t now, isc_rwlocktype_t nlocktype,
+	      isc_rwlocktype_t tlocktype DNS__DB_FLARG) {
+	/*
+	 * Trying to add an rdataset with lower trust to a cache
+	 * DB has no effect, provided that the cache data isn't
+	 * stale. If the cache data is stale, new lower trust
+	 * data will supersede it below. Unclear what the best
+	 * policy is here.
+	 */
+	dns_trust_t oldtrust = header_trust(oldheader);
+	if (trust < oldtrust && ACTIVE(oldheader, now)) {
+		qpcache_hit(qpdb, oldheader);
+		bindrdataset(qpdb, qpnode, oldheader, now, nlocktype, tlocktype,
+			     addedrdataset DNS__DB_FLARG_PASS);
+		if (ACTIVE(oldheader, now) &&
+		    (options & DNS_DBADD_EQUALOK) != 0 &&
+		    dns_rdataslab_equalx(
+			    oldheader, newheader, qpdb->common.rdclass,
+			    DNS_TYPEPAIR_TYPE(oldheader->typepair)))
+		{
+			/*
+			 * Updated by caller to ISC_R_SUCCESS after
+			 * cleaning up newheader.
+			 */
+			return ISC_R_EXISTS;
+		}
+		return DNS_R_UNCHANGED;
+	}
+
+	/*
+	 * Don't replace existing NS in the cache if they already exist
+	 * and replacing the existing one would increase the TTL. This
+	 * prevents named being locked to old servers. Don't lower trust
+	 * of existing record if the update is forced. Nothing special
+	 * to be done w.r.t stale data; it gets replaced normally
+	 * further down.
+	 */
+	if (ACTIVE(oldheader, now) &&
+	    oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ns) &&
+	    newheader->trust < oldtrust &&
+	    oldheader->expire < newheader->expire &&
+	    dns_rdataslab_equalx(oldheader, newheader, qpdb->common.rdclass,
+				 DNS_TYPEPAIR_TYPE(oldheader->typepair)))
+	{
+		if (oldheader->noqname == NULL && newheader->noqname != NULL) {
+			oldheader->noqname = newheader->noqname;
+			newheader->noqname = NULL;
+		}
+		qpcache_hit(qpdb, oldheader);
+		bindrdataset(qpdb, qpnode, oldheader, now, nlocktype, tlocktype,
+			     addedrdataset DNS__DB_FLARG_PASS);
+		if ((options & DNS_DBADD_EQUALOK) != 0) {
+			/*
+			 * Updated by caller to ISC_R_SUCCESS after
+			 * cleaning up newheader.
+			 */
+			return ISC_R_EXISTS;
+		}
+		return DNS_R_UNCHANGED;
+	}
+
+	/*
+	 * If we will be replacing an NS RRset, force its TTL
+	 * to be no more than the current NS RRset's TTL.  This
+	 * ensures the delegations that are withdrawn are honoured.
+	 */
+	if (ACTIVE(oldheader, now) &&
+	    oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ns) &&
+	    newheader->trust > oldtrust)
+	{
+		if (newheader->expire > oldheader->expire) {
+			if (ZEROTTL(oldheader)) {
+				DNS_SLABHEADER_SETATTR(
+					newheader, DNS_SLABHEADERATTR_ZEROTTL);
+			}
+			newheader->expire = oldheader->expire;
+		}
+	}
+	if (ACTIVE(oldheader, now) && (options & DNS_DBADD_PREFETCH) == 0 &&
+	    (oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_a) ||
+	     oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_aaaa) ||
+	     oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ds) ||
+	     oldheader->typepair == DNS_SIGTYPEPAIR(dns_rdatatype_ds)) &&
+	    newheader->trust < oldtrust &&
+	    oldheader->expire < newheader->expire &&
+	    dns_rdataslab_equal(oldheader, newheader))
+	{
+		if (oldheader->noqname == NULL && newheader->noqname != NULL) {
+			oldheader->noqname = newheader->noqname;
+			newheader->noqname = NULL;
+		}
+		qpcache_hit(qpdb, oldheader);
+		bindrdataset(qpdb, qpnode, oldheader, now, nlocktype, tlocktype,
+			     addedrdataset DNS__DB_FLARG_PASS);
+		if ((options & DNS_DBADD_EQUALOK) != 0) {
+			/*
+			 * Updated by caller to ISC_R_SUCCESS after
+			 * cleaning up newheader.
+			 */
+			return ISC_R_EXISTS;
+		}
+		return DNS_R_UNCHANGED;
+	}
+
+	return ISC_R_SUCCESS;
+}
+
 static isc_result_t
 add(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
     unsigned int options, dns_rdataset_t *addedrdataset, isc_stdtime_t now,
@@ -2388,117 +2505,12 @@ add(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
 	}
 
 	if (oldheader != NULL) {
-		/*
-		 * Trying to add an rdataset with lower trust to a cache
-		 * DB has no effect, provided that the cache data isn't
-		 * stale. If the cache data is stale, new lower trust
-		 * data will supersede it below. Unclear what the best
-		 * policy is here.
-		 */
-		dns_trust_t oldtrust = header_trust(oldheader);
-		if (trust < oldtrust && ACTIVE(oldheader, now)) {
-			qpcache_hit(qpdb, oldheader);
-			bindrdataset(qpdb, qpnode, oldheader, now, nlocktype,
-				     tlocktype,
-				     addedrdataset DNS__DB_FLARG_PASS);
-			if (ACTIVE(oldheader, now) &&
-			    (options & DNS_DBADD_EQUALOK) != 0 &&
-			    dns_rdataslab_equalx(
-				    oldheader, newheader, qpdb->common.rdclass,
-				    DNS_TYPEPAIR_TYPE(oldheader->typepair)))
-			{
-				/*
-				 * Updated by caller to ISC_R_SUCCESS after
-				 * cleaning up newheader.
-				 */
-				return ISC_R_EXISTS;
-			}
-			return DNS_R_UNCHANGED;
-		}
-
-		/*
-		 * Don't replace existing NS in the cache if they already exist
-		 * and replacing the existing one would increase the TTL. This
-		 * prevents named being locked to old servers. Don't lower trust
-		 * of existing record if the update is forced. Nothing special
-		 * to be done w.r.t stale data; it gets replaced normally
-		 * further down.
-		 */
-		if (ACTIVE(oldheader, now) &&
-		    oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ns) &&
-		    newheader->trust < oldtrust &&
-		    oldheader->expire < newheader->expire &&
-		    dns_rdataslab_equalx(
-			    oldheader, newheader, qpdb->common.rdclass,
-			    DNS_TYPEPAIR_TYPE(oldheader->typepair)))
-		{
-			if (oldheader->noqname == NULL &&
-			    newheader->noqname != NULL)
-			{
-				oldheader->noqname = newheader->noqname;
-				newheader->noqname = NULL;
-			}
-			qpcache_hit(qpdb, oldheader);
-			bindrdataset(qpdb, qpnode, oldheader, now, nlocktype,
-				     tlocktype,
-				     addedrdataset DNS__DB_FLARG_PASS);
-			if ((options & DNS_DBADD_EQUALOK) != 0) {
-				/*
-				 * Updated by caller to ISC_R_SUCCESS after
-				 * cleaning up newheader.
-				 */
-				return ISC_R_EXISTS;
-			}
-			return DNS_R_UNCHANGED;
-		}
-
-		/*
-		 * If we will be replacing an NS RRset, force its TTL
-		 * to be no more than the current NS RRset's TTL.  This
-		 * ensures the delegations that are withdrawn are honoured.
-		 */
-		if (ACTIVE(oldheader, now) &&
-		    oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ns) &&
-		    newheader->trust > oldtrust)
-		{
-			if (newheader->expire > oldheader->expire) {
-				if (ZEROTTL(oldheader)) {
-					DNS_SLABHEADER_SETATTR(
-						newheader,
-						DNS_SLABHEADERATTR_ZEROTTL);
-				}
-				newheader->expire = oldheader->expire;
-			}
-		}
-		if (ACTIVE(oldheader, now) &&
-		    (options & DNS_DBADD_PREFETCH) == 0 &&
-		    (oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_a) ||
-		     oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_aaaa) ||
-		     oldheader->typepair == DNS_TYPEPAIR(dns_rdatatype_ds) ||
-		     oldheader->typepair ==
-			     DNS_SIGTYPEPAIR(dns_rdatatype_ds)) &&
-		    newheader->trust < oldtrust &&
-		    oldheader->expire < newheader->expire &&
-		    dns_rdataslab_equal(oldheader, newheader))
-		{
-			if (oldheader->noqname == NULL &&
-			    newheader->noqname != NULL)
-			{
-				oldheader->noqname = newheader->noqname;
-				newheader->noqname = NULL;
-			}
-			qpcache_hit(qpdb, oldheader);
-			bindrdataset(qpdb, qpnode, oldheader, now, nlocktype,
-				     tlocktype,
-				     addedrdataset DNS__DB_FLARG_PASS);
-			if ((options & DNS_DBADD_EQUALOK) != 0) {
-				/*
-				 * Updated by caller to ISC_R_SUCCESS after
-				 * cleaning up newheader.
-				 */
-				return ISC_R_EXISTS;
-			}
-			return DNS_R_UNCHANGED;
+		isc_result_t result =
+			check_replace(qpdb, qpnode, oldheader, newheader, trust,
+				      options, addedrdataset, now, nlocktype,
+				      tlocktype DNS__DB_FLARG_PASS);
+		if (result != ISC_R_SUCCESS) {
+			return result;
 		}
 
 		INSIST(oldheader->related == related);
