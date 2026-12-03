@@ -233,7 +233,7 @@ dotests() {
   ret=0
   $DIG $DIGOPTS -t NS . @10.53.0.1 >dig.out.$n || ret=1
   # Always expect glue for root priming queries, regardless $minimal
-  grep 'ADDITIONAL: 3' dig.out.$n >/dev/null || ret=1
+  grep 'ADDITIONAL: 3$' dig.out.$n >/dev/null || ret=1
   if [ $ret -eq 1 ]; then
     echo_i "failed"
     status=$((status + 1))
@@ -245,16 +245,16 @@ dotests() {
   $DIG $DIGOPTS -t NS rt.example @10.53.0.1 >dig.out.$n || ret=1
   case $minimal in
     yes)
-      grep 'ADDITIONAL: 2' dig.out.$n >/dev/null || ret=1
+      grep 'ADDITIONAL: 2$' dig.out.$n >/dev/null || ret=1
       ;;
     no)
-      grep 'ADDITIONAL: 2' dig.out.$n >/dev/null || ret=1
+      grep 'ADDITIONAL: 2$' dig.out.$n >/dev/null || ret=1
       ;;
     no-auth)
-      grep 'ADDITIONAL: 2' dig.out.$n >/dev/null || ret=1
+      grep 'ADDITIONAL: 2$' dig.out.$n >/dev/null || ret=1
       ;;
     no-auth-recursive)
-      grep 'ADDITIONAL: 2' dig.out.$n >/dev/null || ret=1
+      grep 'ADDITIONAL: 2$' dig.out.$n >/dev/null || ret=1
       ;;
   esac
   if [ $ret -eq 1 ]; then
@@ -279,7 +279,7 @@ n=$((n + 1))
 echo_i "testing with 'minimal-any no;' ($n)"
 ret=0
 $DIG $DIGOPTS -t ANY www.rt.example @10.53.0.1 >dig.out.$n || ret=1
-grep "ANSWER: 3, AUTHORITY: 2, ADDITIONAL: 1" dig.out.$n >/dev/null || ret=1
+grep "ANSWER: 3, AUTHORITY: 2, ADDITIONAL: 1$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
@@ -296,7 +296,7 @@ ret=0
 # empty and truncated
 $DIG $DIGOPTS -t ANY +notcp +ignore www.rt.example @10.53.0.1 >dig.out.$n || ret=1
 grep "flags:[^;]* tc[ ;]" dig.out.$n >/dev/null || ret=1
-grep "ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1" dig.out.$n >/dev/null || ret=1
+grep "ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
@@ -306,7 +306,7 @@ n=$((n + 1))
 echo_i "testing with 'minimal-any yes;' over TCP ($n)"
 ret=0
 $DIG $DIGOPTS -t ANY +tcp www.rt.example @10.53.0.1 >dig.out.$n || ret=1
-grep "ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1" dig.out.$n >/dev/null || ret=1
+grep "ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
@@ -318,7 +318,7 @@ ret=0
 # the truncated UDP response makes the client retry over TCP
 $DIG $DIGOPTS -t ANY +notcp www.rt.example @10.53.0.1 >dig.out.$n || ret=1
 grep "Truncated, retrying in TCP mode" dig.out.$n >/dev/null || ret=1
-grep "ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1" dig.out.$n >/dev/null || ret=1
+grep "ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
@@ -403,7 +403,7 @@ n=$((n + 1))
 echo_i "testing out-of-zone additional data from auth zones (authoritative) ($n)"
 ret=0
 $DIG $DIGOPTS -t NS rt.example @10.53.0.1 >dig.out.$n || ret=1
-grep "ADDITIONAL: 2" dig.out.$n >/dev/null || ret=1
+grep "ADDITIONAL: 2$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
@@ -413,7 +413,7 @@ n=$((n + 1))
 echo_i "testing out-of-zone additional data from auth zones (recursive) ($n)"
 ret=0
 $DIG $DIGOPTS -t NS ex @10.53.0.3 >dig.out.$n || ret=1
-grep "ADDITIONAL: 3" dig.out.$n >/dev/null || ret=1
+grep "ADDITIONAL: 3$" dig.out.$n >/dev/null || ret=1
 if [ $ret -eq 1 ]; then
   echo_i "failed"
   status=$((status + 1))
