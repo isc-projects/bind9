@@ -300,8 +300,8 @@ grep "NOERROR" dig.out.ns3.test$n >/dev/null || ret=1
 grep "flags:.* ad" dig.out.ns3.test$n >/dev/null && ret=1
 # Check that a delegation containing a DS RRset and glue is present.
 grep "ANSWER: 0" dig.out.ns3.test$n >/dev/null || ret=1
-grep "example.*IN.*NS" dig.out.ns3.test$n >/dev/null || ret=1
-grep "example.*IN.*DS" dig.out.ns3.test$n >/dev/null || ret=1
+grep "example.*IN[[:space:]]NS[[:space:]]" dig.out.ns3.test$n >/dev/null || ret=1
+grep "example.*IN[[:space:]]DS[[:space:]]" dig.out.ns3.test$n >/dev/null || ret=1
 grep "ns2.example.*A.*10.53.0.2" dig.out.ns3.test$n >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
