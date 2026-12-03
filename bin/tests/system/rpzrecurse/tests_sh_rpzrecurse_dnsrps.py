@@ -11,7 +11,7 @@
 
 import pytest
 
-import isctest.mark
+import isctest
 
 pytestmark = [
     isctest.mark.dnsrps_enabled,

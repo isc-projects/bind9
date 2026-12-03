@@ -14,7 +14,7 @@ from datetime import datetime
 import pytest
 import requests
 
-import isctest.mark
+import isctest
 
 pytest.register_assert_rewrite("generic")
 import generic

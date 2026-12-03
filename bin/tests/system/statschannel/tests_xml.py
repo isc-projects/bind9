@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 import pytest
 import requests
 
-import isctest.mark
+import isctest
 
 pytest.register_assert_rewrite("generic")
 import generic
