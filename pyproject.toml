@@ -61,6 +61,7 @@ load-plugins = [
   "dns_import_checker",
   "docstring_format_checker",
   "file_header_checker",
+  "isctest_import_checker",
 ]
 
 [tool.vulture]
@@ -79,6 +80,7 @@ exclude = [
   "dns_import_checker.py",
   "docstring_format_checker.py",
   "file_header_checker.py",
+  "isctest_import_checker.py",
 ]
 ignore_decorators = [
   "@pytest.fixture",
