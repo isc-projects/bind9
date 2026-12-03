@@ -3950,23 +3950,25 @@ fctx_getaddresses(fetchctx_t *fctx) {
 	 * `fctx_getaddresses_nameservers`.
 	 * */
 
-	fctx_getaddresses_addresses(fctx, now, stdoptions, &all_spilled,
-				    &ns_processed);
+	if (fctx->delegset != NULL) {
+		fctx_getaddresses_addresses(fctx, now, stdoptions, &all_spilled,
+					    &ns_processed);
 
-	fetches_allowed = fctx_getaddresses_allowed(fctx);
+		fetches_allowed = fctx_getaddresses_allowed(fctx);
 
-	result = fctx_getaddresses_nameservers(fctx, now, stdoptions,
-					       fetches_allowed, &need_alternate,
-					       &all_spilled, &ns_processed);
-	if (result == DNS_R_CONTINUE && fetches_allowed == 0) {
-		/*
-		 * We have no addresses and we haven't allowed any
-		 * fetches to be started.  Allow one extra fetch and try
-		 * again.
-		 */
-		(void)fctx_getaddresses_nameservers(
-			fctx, now, stdoptions, 1, &need_alternate, &all_spilled,
-			&ns_processed);
+		result = fctx_getaddresses_nameservers(
+			fctx, now, stdoptions, fetches_allowed, &need_alternate,
+			&all_spilled, &ns_processed);
+		if (result == DNS_R_CONTINUE && fetches_allowed == 0) {
+			/*
+			 * We have no addresses and we haven't allowed any
+			 * fetches to be started.  Allow one extra fetch and try
+			 * again.
+			 */
+			(void)fctx_getaddresses_nameservers(
+				fctx, now, stdoptions, 1, &need_alternate,
+				&all_spilled, &ns_processed);
+		}
 	}
 
 	/*
@@ -8582,6 +8584,17 @@ rctx_answer(respctx_t *rctx) {
 				return result;
 			}
 			result = ISC_R_SUCCESS;
+		} else if (result == ISC_R_QUOTA) {
+			/*
+			 * This was a referral, but the zone it points
+			 * to has reached its fetches-per-zone limit.
+			 * rctx_referral() has already dropped the
+			 * current delegation from the fetch context, so
+			 * there is no other server to try; fail the
+			 * fetch as resquery_response_continue() does.
+			 */
+			rctx_done(rctx, result);
+			return ISC_R_COMPLETE;
 		} else {
 			/*
 			 * At this point, AA is not set, the response
