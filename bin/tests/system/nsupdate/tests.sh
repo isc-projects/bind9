@@ -987,7 +987,7 @@ update add foo.denyname.example 3600 IN TXT added
 send
 EOF
 $DIG $DIGOPTS +tcp @10.53.0.9 foo.denyname.example TXT >dig.out.ns9.test$n || ret=1
-grep "added" dig.out.ns9.test$n >/dev/null || ret=1
+grep '"added"' dig.out.ns9.test$n >/dev/null || ret=1
 [ $ret = 0 ] || {
   echo_i "failed"
   status=1
@@ -1004,7 +1004,7 @@ update add denyname.example 3600 IN TXT added
 send
 EOF
 $DIG $DIGOPTS +tcp @10.53.0.9 denyname.example TXT >dig.out.ns9.test$n || ret=1
-grep "added" dig.out.ns9.test$n >/dev/null && ret=1
+grep '"added"' dig.out.ns9.test$n >/dev/null && ret=1
 [ $ret = 0 ] || {
   echo_i "failed"
   status=1
