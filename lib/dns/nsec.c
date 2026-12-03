@@ -199,11 +199,45 @@ cleanup:
 }
 
 bool
+dns_nsec_typeinmap(const unsigned char *typemapbits, size_t typemaplen,
+		   dns_rdatatype_t type, bool checkany) {
+	REQUIRE(typemapbits != NULL);
+
+	bool present = false;
+	unsigned int i, len, window;
+
+	for (i = 0; i < typemaplen; i += len) {
+		INSIST(i + 2 <= typemaplen);
+		window = typemapbits[i];
+		len = typemapbits[i + 1];
+		INSIST(len > 0 && len <= 32);
+		i += 2;
+		INSIST(i + len <= typemaplen);
+
+		if (checkany && window == 0 && len * 8 > dns_rdatatype_any &&
+		    dns_nsec_isset(&typemapbits[i], dns_rdatatype_any))
+		{
+			return true;
+		}
+
+		if (window * 256 > type) {
+			break;
+		}
+		if ((window + 1) * 256 <= type) {
+			continue;
+		}
+		if (type < (window * 256) + len * 8) {
+			present = dns_nsec_isset(&typemapbits[i], type % 256);
+		}
+		break;
+	}
+	return present;
+}
+
+bool
 dns_nsec_typepresent(dns_rdata_t *nsec, dns_rdatatype_t type) {
 	dns_rdata_nsec_t nsecstruct;
 	isc_result_t result;
-	bool present;
-	unsigned int i, len, window;
 
 	REQUIRE(nsec != NULL);
 	REQUIRE(nsec->type == dns_rdatatype_nsec);
@@ -212,27 +246,8 @@ dns_nsec_typepresent(dns_rdata_t *nsec, dns_rdatatype_t type) {
 	result = dns_rdata_tostruct(nsec, &nsecstruct);
 	INSIST(result == ISC_R_SUCCESS);
 
-	present = false;
-	for (i = 0; i < nsecstruct.len; i += len) {
-		INSIST(i + 2 <= nsecstruct.len);
-		window = nsecstruct.typebits[i];
-		len = nsecstruct.typebits[i + 1];
-		INSIST(len > 0 && len <= 32);
-		i += 2;
-		INSIST(i + len <= nsecstruct.len);
-		if (window * 256 > type) {
-			break;
-		}
-		if ((window + 1) * 256 <= type) {
-			continue;
-		}
-		if (type < (window * 256) + len * 8) {
-			present = dns_nsec_isset(&nsecstruct.typebits[i],
-						 type % 256);
-		}
-		break;
-	}
-	return present;
+	return dns_nsec_typeinmap(nsecstruct.typebits, nsecstruct.len, type,
+				  false);
 }
 
 isc_result_t
