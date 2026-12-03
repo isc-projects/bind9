@@ -44,6 +44,7 @@
 
 #include <dns/acl.h>
 #include <dns/dnstap.h>
+#include <dns/ecs.h>
 #include <dns/fixedname.h>
 #include <dns/journal.h>
 #include <dns/kasp.h>
@@ -540,9 +541,10 @@ check_viewacls(cfg_aclconfctx_t *aclctx, const cfg_obj_t *voptions,
 	int i = 0;
 
 	static const enum cfg_clause acls[] = {
-		CFG_CLAUSE_ALLOW_PROXY,	      CFG_CLAUSE_ALLOW_QUERY,
-		CFG_CLAUSE_ALLOW_QUERY_CACHE, CFG_CLAUSE_BLACKHOLE,
-		CFG_CLAUSE_MATCH_CLIENTS,     CFG_CLAUSE_MATCH_DESTINATIONS,
+		CFG_CLAUSE_ALLOW_PROXY,	       CFG_CLAUSE_ALLOW_QUERY,
+		CFG_CLAUSE_ALLOW_QUERY_CACHE,  CFG_CLAUSE_BLACKHOLE,
+		CFG_CLAUSE_ECS_FORWARD,	       CFG_CLAUSE_MATCH_CLIENTS,
+		CFG_CLAUSE_MATCH_DESTINATIONS,
 	};
 
 	while (i < (int)ARRAY_SIZE(acls)) {
@@ -1215,6 +1217,133 @@ check_delegation_ttl(const cfg_obj_t *options) {
 	}
 
 	return ISC_R_SUCCESS;
+}
+
+/*
+ * The server reduces a source prefix length that is longer than the
+ * limit, so this is a warning only.
+ */
+static void
+check_ecsbits(const cfg_obj_t *obj, const char *what, uint32_t max) {
+	if (cfg_obj_isuint32(obj) && cfg_obj_asuint32(obj) > max) {
+		cfg_obj_log(obj, ISC_LOG_WARNING,
+			    "%s cannot exceed %u and will be reduced", what,
+			    max);
+	}
+}
+
+static isc_result_t
+check_ecs(const cfg_obj_t *options, isc_mem_t *mctx) {
+	isc_result_t result = ISC_R_SUCCESS, tresult;
+	const cfg_obj_t *obj = NULL;
+	isc_symtab_t *symtab = NULL;
+
+	(void)cfg_map_get(options, CFG_CLAUSE_ECS_TYPES, &obj);
+	if (obj != NULL) {
+		CFG_LIST_FOREACH(obj, element) {
+			const cfg_obj_t *typeobj = cfg_listelt_value(element);
+			isc_textregion_t r;
+			dns_rdatatype_t rdtype;
+
+			r.base = UNCONST(cfg_obj_asstring(typeobj));
+			r.length = strlen(r.base);
+			tresult = dns_rdatatype_fromtext(&rdtype, &r);
+			if (tresult != ISC_R_SUCCESS) {
+				cfg_obj_log(typeobj, ISC_LOG_ERROR,
+					    "ecs-types: invalid type '%s'",
+					    r.base);
+				result = tresult;
+			}
+		}
+	}
+
+	obj = NULL;
+	(void)cfg_map_get(options, CFG_CLAUSE_ECS_ZONES, &obj);
+	if (obj != NULL) {
+		isc_symtab_create(mctx, freekey, mctx, false, &symtab);
+
+		CFG_LIST_FOREACH(obj, element) {
+			const cfg_obj_t *domain = cfg_listelt_value(element);
+			const cfg_obj_t *nameobj = cfg_tuple_get(domain,
+								 "name");
+			dns_fixedname_t fixed;
+			dns_name_t *name = dns_fixedname_initname(&fixed);
+			char namebuf[DNS_NAME_FORMATSIZE];
+			isc_symvalue_t symvalue;
+			const char *str = NULL;
+			char *key = NULL;
+
+			if (cfg_obj_istuple(nameobj)) {
+				nameobj = cfg_tuple_get(nameobj, "negname");
+			}
+			str = cfg_obj_asstring(nameobj);
+
+			tresult = dns_name_fromstring(name, str, dns_rootname,
+						      0, NULL);
+			if (tresult != ISC_R_SUCCESS) {
+				cfg_obj_log(nameobj, ISC_LOG_ERROR,
+					    "ecs-zones: invalid name '%s'",
+					    str);
+				result = tresult;
+				continue;
+			}
+
+			dns_name_format(name, namebuf, sizeof(namebuf));
+			key = isc_mem_strdup(mctx, namebuf);
+			symvalue.as_cpointer = nameobj;
+			tresult = isc_symtab_define(symtab, key, 1, symvalue,
+						    isc_symexists_reject);
+			if (tresult != ISC_R_SUCCESS) {
+				cfg_obj_log(nameobj, ISC_LOG_ERROR,
+					    "ecs-zones: '%s' is duplicated",
+					    str);
+				isc_mem_free(mctx, key);
+				result = tresult;
+				continue;
+			}
+
+			/*
+			 * The servers of the root, of a top-level domain
+			 * and of the reverse tree have no use for the
+			 * subnet of a client (RFC 7871, section 12.1).
+			 */
+			if (dns_name_countlabels(name) <= 2) {
+				cfg_obj_log(nameobj, ISC_LOG_WARNING,
+					    "'%s' is the root or a top-level "
+					    "domain and should not be used "
+					    "in 'ecs-zones'",
+					    str);
+			} else if (dns_name_issubdomain(name, dns_inaddrarpa) ||
+				   dns_name_issubdomain(name, dns_ip6arpa))
+			{
+				cfg_obj_log(nameobj, ISC_LOG_WARNING,
+					    "'%s' is a reverse zone and "
+					    "should not be used in "
+					    "'ecs-zones'",
+					    str);
+			}
+
+			check_ecsbits(cfg_tuple_get(domain, "bits4"),
+				      "'bits-v4'", ECS_MAX_V4_SCOPE);
+			check_ecsbits(cfg_tuple_get(domain, "bits6"),
+				      "'bits-v6'", ECS_MAX_V6_SCOPE);
+		}
+
+		isc_symtab_destroy(&symtab);
+	}
+
+	obj = NULL;
+	(void)cfg_map_get(options, CFG_CLAUSE_ECS_BITS, &obj);
+	if (obj != NULL) {
+		check_ecsbits(cfg_tuple_get(obj, "bits4"),
+			      "the IPv4 prefix length of 'ecs-bits'",
+			      ECS_MAX_V4_SCOPE);
+		check_ecsbits(cfg_tuple_get(obj, "bits6"),
+			      "the IPv6 prefix length of 'ecs-bits'",
+			      ECS_MAX_V6_SCOPE);
+	}
+
+	return result;
 }
 
 static isc_result_t
@@ -2113,6 +2242,11 @@ check_options(const cfg_obj_t *options, const cfg_obj_t *config,
 			   4096);
 	check_range_uint32(options, &result, CFG_CLAUSE_NOCOOKIE_UDP_SIZE, 128,
 			   UINT32_MAX);
+
+	tresult = check_ecs(options, mctx);
+	if (result == ISC_R_SUCCESS) {
+		result = tresult;
+	}
 
 	if (aclctx != NULL) {
 		cfg_aclconfctx_detach(&aclctx);
@@ -4777,7 +4911,9 @@ static struct {
 	isc_result_t (*set)(dns_peer_t *peer, bool newval);
 } bools[] = {
 	{ CFG_CLAUSE_BOGUS, dns_peer_setbogus },
+	{ CFG_CLAUSE_ECS, dns_peer_setsupportecs },
 	{ CFG_CLAUSE_EDNS, dns_peer_setsupportedns },
+	{ CFG_CLAUSE_IGNORE_ECS_OPT, dns_peer_setignoreecs },
 	{ CFG_CLAUSE_PROVIDE_IXFR, dns_peer_setprovideixfr },
 	{ CFG_CLAUSE_REQUEST_EXPIRE, dns_peer_setrequestexpire },
 	{ CFG_CLAUSE_REQUEST_IXFR, dns_peer_setrequestixfr },

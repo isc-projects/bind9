@@ -72,6 +72,7 @@
 #include <dns/dns64.h>
 #include <dns/dnssec.h>
 #include <dns/dyndb.h>
+#include <dns/ecs.h>
 #include <dns/fixedname.h>
 #include <dns/forward.h>
 #include <dns/geoip.h>
@@ -84,6 +85,7 @@
 #include <dns/master.h>
 #include <dns/masterdump.h>
 #include <dns/nametree.h>
+#include <dns/nsec.h>
 #include <dns/nsec3.h>
 #include <dns/nta.h>
 #include <dns/order.h>
@@ -1333,6 +1335,18 @@ configure_peer(const cfg_obj_t *cpeer, isc_mem_t *mctx, dns_peer_t **peerp) {
 	(void)cfg_map_get(cpeer, CFG_CLAUSE_BOGUS, &obj);
 	if (obj != NULL) {
 		CHECK(dns_peer_setbogus(peer, cfg_obj_asboolean(obj)));
+	}
+
+	obj = NULL;
+	(void)cfg_map_get(cpeer, CFG_CLAUSE_ECS, &obj);
+	if (obj != NULL) {
+		CHECK(dns_peer_setsupportecs(peer, cfg_obj_asboolean(obj)));
+	}
+
+	obj = NULL;
+	(void)cfg_map_get(cpeer, CFG_CLAUSE_IGNORE_ECS_OPT, &obj);
+	if (obj != NULL) {
+		CHECK(dns_peer_setignoreecs(peer, cfg_obj_asboolean(obj)));
 	}
 
 	obj = NULL;
@@ -3742,6 +3756,133 @@ configure_view_delegdb(const cfg_obj_t **maps, dns_view_t *pview,
 static const char *const response_synonyms[] = { "response", NULL };
 
 /*
+ * Write the types of 'ecs-types' to 'target' as a type bitmap in the
+ * format of an NSEC record.
+ */
+static isc_result_t
+configure_ecstypes(const cfg_obj_t *typelist, isc_buffer_t *target) {
+	isc_result_t result = ISC_R_SUCCESS;
+	unsigned char raw[UINT16_MAX / 8 + 1] = { 0 }; /* A bit for a type */
+	unsigned char map[DNS_NSEC_MAXCBMSIZE];
+	unsigned int len, max = 0;
+
+	CFG_LIST_FOREACH(typelist, element) {
+		const cfg_obj_t *obj = cfg_listelt_value(element);
+		isc_textregion_t r;
+		dns_rdatatype_t type;
+
+		r.base = UNCONST(cfg_obj_asstring(obj));
+		r.length = strlen(r.base);
+		CHECK(dns_rdatatype_fromtext(&type, &r));
+
+		dns_nsec_setbit(raw, type, 1);
+		max = ISC_MAX(max, type);
+	}
+
+	len = dns_nsec_compressbitmap(map, raw, max);
+	isc_buffer_clear(target);
+	CHECK(isc_buffer_reserve(target, len));
+	isc_buffer_putmem(target, map, len);
+
+cleanup:
+	return result;
+}
+
+static isc_result_t
+configure_ecszones(dns_view_t *view, const cfg_obj_t *domains) {
+	isc_result_t result = ISC_R_SUCCESS;
+
+	CFG_LIST_FOREACH(domains, element) {
+		const cfg_obj_t *domain = cfg_listelt_value(element);
+		const cfg_obj_t *obj = cfg_tuple_get(domain, "name");
+		dns_fixedname_t fixed;
+		dns_name_t *name = dns_fixedname_initname(&fixed);
+		uint8_t bits4 = view->ecsbits4;
+		uint8_t bits6 = view->ecsbits6;
+		bool negated = false;
+
+		if (cfg_obj_istuple(obj)) {
+			negated = true;
+			obj = cfg_tuple_get(obj, "negname");
+		}
+		CHECK(dns_name_fromstring(name, cfg_obj_asstring(obj),
+					  dns_rootname, 0, NULL));
+
+		/* A domain cannot have a longer prefix than 'ecs-bits'. */
+		obj = cfg_tuple_get(domain, "bits4");
+		if (cfg_obj_isuint32(obj)) {
+			bits4 = ISC_MIN(cfg_obj_asuint32(obj), bits4);
+		}
+		obj = cfg_tuple_get(domain, "bits6");
+		if (cfg_obj_isuint32(obj)) {
+			bits6 = ISC_MIN(cfg_obj_asuint32(obj), bits6);
+		}
+
+		result = dns_ecszones_setdomain(view->ecszones, name, negated,
+						bits4, bits6);
+		if (result != ISC_R_SUCCESS) {
+			char namebuf[DNS_NAME_FORMATSIZE];
+
+			dns_name_format(name, namebuf, sizeof(namebuf));
+			cfg_obj_log(domain, ISC_LOG_ERROR,
+				    "ecs-zones: failed to add '%s': %s",
+				    namebuf, isc_result_totext(result));
+			goto cleanup;
+		}
+
+		view->ecsconf = true;
+	}
+
+cleanup:
+	return result;
+}
+
+/*
+ * Configure EDNS Client Subnet (RFC 7871) for the resolver of 'view'.
+ */
+static isc_result_t
+configure_ecs(dns_view_t *view, const cfg_obj_t **maps,
+	      const cfg_obj_t *vconfig, const cfg_obj_t *config,
+	      cfg_aclconfctx_t *aclctx) {
+	isc_result_t result;
+	const cfg_obj_t *obj = NULL;
+
+	result = named_config_get(maps, CFG_CLAUSE_ECS_BITS, &obj);
+	INSIST(result == ISC_R_SUCCESS);
+	view->ecsbits4 = ISC_MIN(cfg_obj_asuint32(cfg_tuple_get(obj, "bits4")),
+				 ECS_MAX_V4_SCOPE);
+	view->ecsbits6 = ISC_MIN(cfg_obj_asuint32(cfg_tuple_get(obj, "bits6")),
+				 ECS_MAX_V6_SCOPE);
+
+	CHECK(configure_view_acl(vconfig, config, CFG_CLAUSE_ECS_FORWARD, NULL,
+				 aclctx, isc_g_mctx, &view->ecsforward));
+	if (view->ecsforward != NULL) {
+		view->ecsconf = true;
+	}
+
+	obj = NULL;
+	result = named_config_get(maps, CFG_CLAUSE_ECS_PRIVACY, &obj);
+	INSIST(result == ISC_R_SUCCESS);
+	view->ecsprivacy = cfg_obj_asboolean(obj);
+
+	obj = NULL;
+	result = named_config_get(maps, CFG_CLAUSE_ECS_TYPES, &obj);
+	INSIST(result == ISC_R_SUCCESS);
+	CHECK(configure_ecstypes(obj, view->ecstypes));
+
+	obj = NULL;
+	result = named_config_get(maps, CFG_CLAUSE_ECS_ZONES, &obj);
+	if (result == ISC_R_SUCCESS) {
+		CHECK(configure_ecszones(view, obj));
+	}
+
+	result = ISC_R_SUCCESS;
+
+cleanup:
+	return result;
+}
+
+/*
  * Configure 'view' according to 'vconfig', taking defaults from
  * 'config' where values are missing in 'vconfig'.
  *
@@ -5410,6 +5551,8 @@ configure_view(dns_view_t *view, dns_viewlist_t *viewlist, cfg_obj_t *config,
 					       0xffffffffU));
 		}
 	}
+
+	CHECK(configure_ecs(view, maps, vconfig, config, aclctx));
 
 #ifdef HAVE_DNSTAP
 	/*
