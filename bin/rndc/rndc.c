@@ -122,7 +122,7 @@ command is one of the following:\n\
 		Close, truncate and re-open the DNSTAP output file.\n\
   dnstap -roll [count]\n\
 		Close, rename and re-open the DNSTAP output file(s).\n\
-  dumpdb [-all|-cache|-zones|-adb|-bad|-expired|-fail] [view ...]\n\
+  dumpdb [-all|-cache|-ecscache|-zones|-adb|-bad|-expired|-fail] [view ...]\n\
 		Dump cache(s) to the dump file (named_dump.db).\n\
   fetchlimit [view]\n\
 		Show servers and domains currently rate-limited to fetch limits.\n\

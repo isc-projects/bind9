@@ -251,6 +251,7 @@ struct named_cache {
 struct dumpcontext {
 	isc_mem_t *mctx;
 	bool dumpcache;
+	bool dumpecs;
 	bool dumpzones;
 	bool dumpdeleg;
 	bool dumpadb;
@@ -11046,6 +11047,8 @@ resume:
 	{
 		if (dctx->dumpexpired) {
 			style = &dns_master_style_cache_with_expired;
+		} else if (dctx->dumpecs && dctx->view->view->ecsconf) {
+			style = &dns_master_style_ecscache;
 		} else {
 			style = &dns_master_style_cache;
 		}
@@ -11204,11 +11207,19 @@ named_server_dumpdb(named_server_t *server, isc_lex_t *lex,
 		      (ptr != NULL) ? ptr : "");
 
 	if (ptr != NULL && strcmp(ptr, "-all") == 0) {
-		/* also dump zones */
+		/* also dump zones and the answers for client subnets */
 		dctx->dumpzones = true;
+		dctx->dumpecs = true;
 		ptr = next_token(lex, NULL);
 	} else if (ptr != NULL && strcmp(ptr, "-cache") == 0) {
 		/* this is the default */
+		ptr = next_token(lex, NULL);
+	} else if (ptr != NULL && strcmp(ptr, "-ecscache") == 0) {
+		/*
+		 * this is the same as -cache but includes the answers
+		 * for client subnets
+		 */
+		dctx->dumpecs = true;
 		ptr = next_token(lex, NULL);
 	} else if (ptr != NULL && strcmp(ptr, "-expired") == 0) {
 		/* this is the same as -cache but includes expired data */
