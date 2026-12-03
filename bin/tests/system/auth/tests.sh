@@ -245,16 +245,16 @@ status=$((status + ret))
 n=$((n + 1))
 echo_i "check that BRID query does not trigger assertion failure ($n)"
 ret=0
-$DIG $DIGOPTS @10.53.0.1 brid.example.com BRID >dig.out.test$n
-grep "BRID" dig.out.test$n >/dev/null || ret=1
+$DIG $DIGOPTS @10.53.0.1 brid.example.com BRID >dig.out.test$n || ret=1
+grep "status: NOERROR" dig.out.test$n >/dev/null || ret=1
 [ $ret -eq 0 ] || echo_i "failed"
 status=$((status + ret))
 
 n=$((n + 1))
 echo_i "check that HHIT query does not trigger assertion failure ($n)"
 ret=0
-$DIG $DIGOPTS @10.53.0.1 hhit.example.com HHIT >dig.out.test$n
-grep "HHIT" dig.out.test$n >/dev/null || ret=1
+$DIG $DIGOPTS @10.53.0.1 hhit.example.com HHIT >dig.out.test$n || ret=1
+grep "status: NOERROR" dig.out.test$n >/dev/null || ret=1
 [ $ret -eq 0 ] || echo_i "failed"
 status=$((status + ret))
 
