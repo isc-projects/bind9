@@ -2451,9 +2451,6 @@ stale_refresh_aftermath(ns_client_t *client, isc_result_t result) {
 		dns_clientinfomethods_init(&cm, ns_client_sourceip);
 		dns_clientinfo_init(&ci, qctx.client, NULL,
 				    &qctx.client->edectx);
-		if (qctx.client->inner.haveecs) {
-			dns_clientinfo_setecs(&ci, &qctx.client->inner.ecs);
-		}
 
 		CHECK(qctx_prepare_buffers(&qctx, &buffer));
 
@@ -4508,6 +4505,18 @@ nxrrset:
 	return result;
 }
 
+/*
+ * A zone database can choose its answer by the client subnet that came
+ * with the query.  The cache must not see it: the cache keeps answers
+ * for the subnets that the resolver sent to the authoritative servers.
+ */
+static void
+query_setecs(ns_client_t *client, dns_db_t *db, dns_clientinfo_t *ci) {
+	if (client->inner.haveecs && !dns_db_iscache(db)) {
+		dns_clientinfo_setecs(ci, &client->inner.ecs);
+	}
+}
+
 static isc_result_t
 redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 	  dns_fixedname_t *foundname, dns_db_t **dbp,
@@ -4547,7 +4556,6 @@ redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, client, NULL, &client->edectx);
-	dns_clientinfo_setecs(&ci, &client->inner.ecs);
 
 	if (client->inner.wantdnssec && *dbp != NULL && dns_db_iszone(*dbp) &&
 	    dns_db_issecure(*dbp))
@@ -4619,6 +4627,7 @@ redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 	/*
 	 * Lookup the requested data in the redirect zone.
 	 */
+	query_setecs(client, db, &ci);
 	result = dns_db_findext(db, redirectname, version, qtype, 0,
 				client->inner.now, found, &cm, &ci, &trdataset,
 				NULL);
@@ -5576,9 +5585,7 @@ query_lookup(query_ctx_t *qctx) {
 
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, qctx->client, NULL, &qctx->client->edectx);
-	if (qctx->client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &qctx->client->inner.ecs);
-	}
+	query_setecs(qctx->client, qctx->db, &ci);
 
 	/*
 	 * We'll need some resources...
@@ -7365,9 +7372,7 @@ query_respond_any(query_ctx_t *qctx) {
 
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, qctx->client, NULL, &qctx->client->edectx);
-	if (qctx->client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &qctx->client->inner.ecs);
-	}
+	query_setecs(qctx->client, qctx->db, &ci);
 
 	result = dns_db_findnodeext(qctx->db, qctx_get_foundname(qctx), false,
 				    &cm, &ci, &node);
@@ -8469,9 +8474,7 @@ query_addds(query_ctx_t *qctx) {
 	foundname = dns_fixedname_initname(&foundfixed);
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, client, NULL, &client->edectx);
-	if (client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &client->inner.ecs);
-	}
+	query_setecs(client, qctx->db, &ci);
 
 	/*
 	 * Look for the DS record, which may or may not be present.
