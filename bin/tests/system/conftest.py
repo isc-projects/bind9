@@ -39,10 +39,10 @@ if (dns.version.MAJOR, dns.version.MINOR, dns.version.MICRO) < (2, 9, 0):
         f"(found {dns.version.version})."
     )
 
+from isctest.tools.testsock import check_ipv4_interfaces
 from isctest.vars.dirs import SYSTEM_TEST_DIR_GIT_PATH
 
 import isctest
-import isctest.tools.testsock
 
 # pylint: enable=wrong-import-position
 
@@ -616,7 +616,7 @@ def system_test(
         port = int(os.environ["PORT"])
         try:
             for check_port in range(port, port + isctest.vars.ports.PORTS_PER_TEST):
-                isctest.tools.testsock.check_ipv4_interfaces(check_port)
+                check_ipv4_interfaces(check_port)
         except OSError as exc:
             isctest.log.error("testsock: %s", exc)
             if exc.errno == errno.EADDRINUSE:

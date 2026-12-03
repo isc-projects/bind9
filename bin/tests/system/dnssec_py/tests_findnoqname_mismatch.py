@@ -24,7 +24,6 @@ from isctest.template import NS4, NS9, Nameserver, zones
 from isctest.zone import PythonZoneKey, Zone
 
 import isctest
-import isctest.mark
 
 ZONE = "f217.test."
 CHILD = f"evil.{ZONE}"

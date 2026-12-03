@@ -15,8 +15,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.template
-import isctest.zone
 
 VICTIM = "victim.example."
 ATTACKER = "abc.example."

@@ -23,7 +23,7 @@ import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
 
-import isctest.mark
+import isctest
 
 pytestmark = [isctest.mark.with_libnghttp2]
 

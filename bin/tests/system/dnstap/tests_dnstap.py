@@ -23,7 +23,6 @@ import yaml
 from dnstap.common import ARTIFACTS, dnstap_read
 
 import isctest
-import isctest.mark
 
 pytestmark = [
     isctest.mark.with_dnstap,

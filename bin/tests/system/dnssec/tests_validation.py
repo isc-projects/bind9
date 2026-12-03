@@ -15,7 +15,6 @@ from dns.edns import EDECode
 import pytest
 
 import isctest
-import isctest.mark
 
 pytestmark = pytest.mark.extra_artifacts(
     [

@@ -14,8 +14,6 @@ import os
 import pytest
 
 import isctest
-import isctest.mark
-import isctest.run
 
 pytestmark = [
     isctest.mark.with_lmdb,

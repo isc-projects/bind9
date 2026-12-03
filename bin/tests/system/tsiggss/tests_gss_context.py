@@ -30,7 +30,7 @@ import dns.rrset
 import dns.tsig
 import pytest
 
-import isctest.mark
+import isctest
 
 gssapi = pytest.importorskip("gssapi")
 pytestmark = [

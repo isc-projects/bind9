@@ -13,7 +13,7 @@ import platform
 
 import pytest
 
-import isctest.mark
+import isctest
 
 EXTRA_ARTIFACTS = pytest.mark.extra_artifacts(
     [

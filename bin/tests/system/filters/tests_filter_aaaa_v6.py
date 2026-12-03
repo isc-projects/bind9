@@ -18,7 +18,7 @@ from filters.common import (
     prime_cache,
 )
 
-import isctest.mark
+import isctest
 
 pytestmark = pytest.mark.extra_artifacts(ARTIFACTS)
 

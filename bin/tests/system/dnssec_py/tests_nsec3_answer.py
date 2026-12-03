@@ -39,7 +39,6 @@ from isctest.template import NS2, zones
 from isctest.zone import Zone, configure_root
 
 import isctest
-import isctest.name
 
 pytestmark = DNSSEC_PY_MARK
 
