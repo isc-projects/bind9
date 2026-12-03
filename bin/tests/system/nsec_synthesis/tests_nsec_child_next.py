@@ -12,14 +12,15 @@
 import pytest
 
 from nsec_synthesis.common import (
+    ARTIFACTS,
     F023_ZONE,
-    SIGNED_ZONE_MARKS,
     check_forged_nsec,
     get_nsec,
     has_a,
 )
 
 import isctest
+import isctest.mark
 import isctest.template
 import isctest.zone
 
@@ -29,7 +30,7 @@ POISON_NEXT = f"zzz.{F023_ZONE}"
 TARGET = f"target.{F023_ZONE}"
 TARGET_A = "192.0.2.77"
 
-pytestmark = SIGNED_ZONE_MARKS
+pytestmark = [isctest.mark.with_ecdsa_deterministic, ARTIFACTS]
 
 
 def bootstrap():

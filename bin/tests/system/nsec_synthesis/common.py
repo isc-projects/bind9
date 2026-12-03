@@ -15,7 +15,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.mark
 import isctest.template
 import isctest.zone
 
@@ -29,8 +28,6 @@ ARTIFACTS = pytest.mark.extra_artifacts(
         "ns3/zones/*.db.signed",
     ]
 )
-
-SIGNED_ZONE_MARKS = [isctest.mark.with_ecdsa_deterministic, ARTIFACTS]
 
 F004_ZONE = "f004.test."
 F004_VICTIM = f"victim.{F004_ZONE}"
