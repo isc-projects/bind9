@@ -22,6 +22,7 @@
 #include <isc/netaddr.h>
 #include <isc/types.h>
 
+#include <dns/ecs.h>
 #include <dns/rdataset.h>
 #include <dns/resolver.h>
 #include <dns/rpz.h>
@@ -116,6 +117,7 @@ struct ns_query {
 			bool rrl_checked     : 1;
 			bool is_redirect     : 1;
 			bool answered	     : 1;
+			bool havesubnet	     : 1;
 		};
 	};
 
@@ -127,7 +129,8 @@ struct ns_query {
 	dns_rdatatype_t	  qtype;
 	unsigned int	  dboptions;
 	unsigned int	  fetchoptions;
-	dns_db_t	 *gluedb;
+	dns_ecs_t subnet; /* Of the last cache lookup, if 'havesubnet' */
+	dns_db_t *gluedb;
 	uintptr_t authdb_id; /* Database identity; not an attached reference. */
 	dns_zone_t	*authzone;
 	bool		 isreferral;
@@ -262,6 +265,31 @@ ns_query_recurse(ns_client_t *client, dns_rdatatype_t qtype, dns_name_t *qname,
  * the event callback set to fetch_callback(). Afterward we terminate
  * this phase of the query, and resume with a new query context when
  * recursion completes.
+ */
+
+void
+ns_query_setecs(ns_client_t *client, dns_db_t *db, const dns_name_t *name,
+		dns_rdatatype_t type, dns_clientinfo_t *ci);
+/*%<
+ * Give 'ci' the client subnet (RFC 7871) for a lookup of 'name' and
+ * 'type' in 'db' for 'client'.
+ *
+ * A zone database can choose its answer by the client subnet option of
+ * the query.  The cache keeps answers for the subnets that the resolver
+ * sent to the authoritative servers, so it gets the subnet that a fetch
+ * for this client, 'name' and 'type' uses.
+ */
+
+void
+ns_query_setscope(ns_client_t *client, uint8_t scope);
+/*%<
+ * Tell a client that gave its subnet for which prefix of that subnet the
+ * answer is valid.  'scope' is the scope prefix length that a cache
+ * lookup or a fetch for this client returned; 0xff is that of a lookup
+ * that found no answer for a client subnet, and changes nothing.
+ *
+ * An answer of more than one part, as a CNAME chain is, is valid for the
+ * longest prefix of its parts, so call this for each part.
  */
 
 isc_result_t

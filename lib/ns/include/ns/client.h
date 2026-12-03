@@ -193,7 +193,9 @@ struct ns_client {
 							expire */
 				bool wantopt : 1;    /*%< add opt to reply */
 				bool haveecs : 1; /*%< received an ECS option */
-				bool wantpad : 1; /*%< pad reply */
+				bool ecsforward : 1;   /*%< the ECS option can
+							  go to the resolver */
+				bool wantpad	  : 1; /*%< pad reply */
 				bool usekeepalive : 1; /*%< use TCP keepalive */
 				bool nosetfc : 1; /*%< don't set servfail cache
 						   */
