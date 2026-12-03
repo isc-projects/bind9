@@ -1,0 +1,10 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+	ecs-types A;
+	ecs-zones { ecs.test; };
+};
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}

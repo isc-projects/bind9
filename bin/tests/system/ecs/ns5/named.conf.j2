@@ -1,0 +1,17 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+	ecs-zones { ecs.test; };
+};
+
+server 10.53.0.2 {
+	ecs no;
+};
+
+server 10.53.0.11 {
+	ignore-ecs-opt yes;
+};
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}

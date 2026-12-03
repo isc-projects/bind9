@@ -1,0 +1,11 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+	ecs-forward { none; };
+	forward only;
+	forwarders { 10.53.0.2; };
+};
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}

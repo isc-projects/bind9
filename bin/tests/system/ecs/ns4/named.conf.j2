@@ -1,0 +1,11 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+	ecs-forward { 10.53.0.8; };
+	ecs-privacy yes;
+	ecs-zones { ecs.test; };
+};
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}

@@ -1,0 +1,12 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation yes;
+	ecs-zones { ecs.test; secure.test; };
+	qname-minimization off;
+};
+
+{% include "_common/trusted.conf.j2" %}
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}

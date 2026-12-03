@@ -1,0 +1,29 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+	ecs-forward { 10.53.0.8; };
+	// Fail on an NXDOMAIN to a minimized query, so that the wildcards in
+	// ans2/zones/ecs.test.db.j2.manual cannot drift away from the domains
+	// in ans2/ans.py.
+	qname-minimization strict;
+	ecs-zones {
+		ecs.test;
+		short.ecs.test bits-v4 16 bits-v6 32;
+		ecs.forward.test;
+		ecs-misbehaviors.test;
+	};
+	// Answer with stale data at once, and refresh it after that.
+	stale-cache-enable yes;
+	stale-answer-enable yes;
+	stale-answer-client-timeout 0;
+};
+
+zone "forward.test" {
+	type forward;
+	forward only;
+	forwarders { 10.53.0.2; };
+};
+
+{% include "_common/root.hint.conf" %}
+
+{% include "_common/controls.conf.j2" %}
