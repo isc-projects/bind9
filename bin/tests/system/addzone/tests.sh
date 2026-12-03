@@ -730,7 +730,7 @@ grep 'status: SERVFAIL' dig.out.ns2.int.$n >/dev/null || ret=1
 grep 'ANSWER: 0' dig.out.ns2.int.$n >/dev/null || ret=1
 $DIG +norec $DIGOPTS @10.53.0.2 -b 10.53.0.4 a.template.example a >dig.out.ns2.ext.$n || ret=1
 grep 'status: NOERROR' dig.out.ns2.ext.$n >/dev/null || ret=1
-grep 'ANSWER: 1' dig.out.ns2.ext.$n >/dev/null || ret=1
+grep 'ANSWER: 1,' dig.out.ns2.ext.$n >/dev/null || ret=1
 test -f ns2/external-template.example.db
 n=$((n + 1))
 if [ $ret != 0 ]; then echo_i "failed"; fi
