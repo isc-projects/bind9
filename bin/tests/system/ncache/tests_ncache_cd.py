@@ -14,8 +14,6 @@ import concurrent.futures
 import pytest
 
 import isctest
-import isctest.template
-import isctest.zone
 
 NAME = "nodata.example."
 

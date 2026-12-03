@@ -17,8 +17,7 @@ import pytest
 
 from nsec_synthesis.common import F004_ZONE, F023_ZONE
 
-import isctest.template
-import isctest.zone
+import isctest
 
 
 def zone_key_tags(zone):

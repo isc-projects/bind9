@@ -12,7 +12,6 @@
 import os
 
 import isctest
-import isctest.mark
 
 pytestmark = [isctest.mark.with_dnstap]
 

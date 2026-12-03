@@ -12,8 +12,6 @@
 from nsec_synthesis.common import ARTIFACTS, check_nsec, get_nsec, has_a
 
 import isctest
-import isctest.template
-import isctest.zone
 
 PARENT = "f007.test."
 CHILD = "!.f007.test."

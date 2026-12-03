@@ -48,8 +48,6 @@ from isctest.template import NS2, Nameserver, zones
 from isctest.zone import PythonZoneKey, Zone, configure_root
 
 import isctest
-import isctest.check
-import isctest.query
 
 pytestmark = DNSSEC_PY_MARK
 

@@ -14,9 +14,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.mark
-import isctest.template
-import isctest.zone
 
 PARENT = "p22.hack."
 CHILD = f"child.{PARENT}"

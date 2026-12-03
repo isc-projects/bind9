@@ -15,8 +15,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.template
-import isctest.zone
 
 ARTIFACTS = pytest.mark.extra_artifacts(
     [

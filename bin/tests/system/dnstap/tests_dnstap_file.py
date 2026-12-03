@@ -27,7 +27,6 @@ from dnstap.common import ARTIFACTS, check_counts, dnstap_read, query
 from isctest.util import param
 
 import isctest
-import isctest.mark
 
 pytestmark = [
     isctest.mark.with_dnstap,

@@ -20,7 +20,7 @@ import pytest
 
 from isctest.util import param
 
-import isctest.mark
+import isctest
 
 pytestmark = [
     isctest.mark.kryoptic_environment,

@@ -15,9 +15,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.mark
-import isctest.template
-import isctest.zone
 
 F055_ZONE = "f055.test."
 SAFE = f"safe.{F055_ZONE}"

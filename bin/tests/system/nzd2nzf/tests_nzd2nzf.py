@@ -14,7 +14,6 @@ import os
 import pytest
 
 import isctest
-import isctest.run
 
 pytestmark = [
     pytest.mark.extra_artifacts(

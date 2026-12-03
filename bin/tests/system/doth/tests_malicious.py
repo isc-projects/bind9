@@ -18,7 +18,7 @@ from h2.settings import SettingCodes
 import dns.message
 import dns.query
 
-import isctest.mark
+import isctest
 
 pytestmark = [
     isctest.mark.with_libnghttp2,

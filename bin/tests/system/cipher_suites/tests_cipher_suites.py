@@ -13,7 +13,6 @@ import dns.rcode
 import pytest
 
 import isctest
-import isctest.mark
 
 pytestmark = pytest.mark.extra_artifacts(
     [

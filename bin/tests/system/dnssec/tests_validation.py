@@ -22,7 +22,6 @@ import pytest
 from isctest.util import newer_mtime, param
 
 import isctest
-import isctest.mark
 
 pytestmark = pytest.mark.extra_artifacts(
     [

@@ -18,7 +18,6 @@ from dns import rdatatype, update
 import pytest
 
 import isctest
-import isctest.mark
 
 pytestmark = pytest.mark.extra_artifacts(
     [

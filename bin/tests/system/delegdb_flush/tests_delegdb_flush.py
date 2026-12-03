@@ -13,7 +13,7 @@ import os
 
 import requests
 
-import isctest.mark
+import isctest
 
 pytestmark = [isctest.mark.with_json_c, isctest.mark.with_developer]
 
