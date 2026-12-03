@@ -40,6 +40,7 @@
 #include <dns/dlz.h>
 #include <dns/dns64.h>
 #include <dns/dnssec.h>
+#include <dns/ecs.h>
 #include <dns/forward.h>
 #include <dns/keytable.h>
 #include <dns/keyvalues.h>
@@ -127,6 +128,8 @@ dns_view_create(isc_mem_t *mctx, dns_dispatchmgr_t *dispatchmgr,
 		.staleanswerttl = 1,
 		.staleanswersok = dns_stale_answer_conf,
 		.sendcookie = true,
+		.ecsbits4 = ECS_MAX_V4_SCOPE,
+		.ecsbits6 = ECS_MAX_V6_SCOPE,
 		.synthfromdnssec = true,
 		.trust_anchor_telemetry = true,
 		.root_key_sentinel = true,
@@ -172,6 +175,9 @@ dns_view_create(isc_mem_t *mctx, dns_dispatchmgr_t *dispatchmgr,
 	dns_peerlist_new(view->mctx, &view->peers);
 
 	dns_aclenv_create(view->mctx, &view->aclenv);
+
+	dns_ecszones_create(view->mctx, &view->ecszones);
+	isc_buffer_allocate(view->mctx, &view->ecstypes, 256);
 
 	view->magic = DNS_VIEW_MAGIC;
 	*viewp = view;
@@ -292,6 +298,15 @@ destroy(dns_view_t *view) {
 	}
 	if (view->upfwdacl != NULL) {
 		dns_acl_detach(&view->upfwdacl);
+	}
+	if (view->ecsforward != NULL) {
+		dns_acl_detach(&view->ecsforward);
+	}
+	if (view->ecszones != NULL) {
+		dns_ecszones_free(&view->ecszones);
+	}
+	if (view->ecstypes != NULL) {
+		isc_buffer_free(&view->ecstypes);
 	}
 	if (view->denyansweracl != NULL) {
 		dns_acl_detach(&view->denyansweracl);

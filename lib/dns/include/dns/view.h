@@ -151,46 +151,59 @@ struct dns_view {
 	bool		      requestnsid;
 	bool		      requestzoneversion;
 	bool		      sendcookie;
-	dns_ttl_t	      maxcachettl;
-	dns_ttl_t	      maxncachettl;
-	dns_ttl_t	      mincachettl;
-	dns_ttl_t	      minncachettl;
-	uint32_t	      nta_lifetime;
-	uint32_t	      nta_recheck;
-	char		     *nta_file;
-	dns_ttl_t	      prefetch_trigger;
-	dns_ttl_t	      prefetch_eligible;
-	in_port_t	      dstport;
-	dns_aclenv_t	     *aclenv;
-	dns_rdatatype_t	      preferred_glue;
-	bool		      flush;
-	bool		      checknames;
-	uint16_t	      maxudp;
-	dns_ttl_t	      staleanswerttl;
-	dns_stale_answer_t    staleanswersok;	  /* rndc setting */
-	bool		      staleanswersenable; /* named.conf setting */
-	uint32_t	      staleanswerclienttimeout;
-	uint16_t	      nocookieudp;
-	uint16_t	      padding;
-	dns_acl_t	     *pad_acl;
-	dns_dns64list_t	      dns64;
-	unsigned int	      dns64cnt;
-	bool		      usedns64;
-	dns_rpz_zones_t	     *rpzs;
-	dns_catz_zones_t     *catzs;
-	dns_dlzdblist_t	      dlz_searched;
-	dns_dlzdblist_t	      dlz_unsearched;
-	uint32_t	      fail_ttl;
-	dns_badcache_t	     *failcache;
-	dns_unreachcache_t   *unreachcache;
-	unsigned int	      udpsize;
-	uint32_t	      sig0key_checks_limit;
-	uint32_t	      sig0message_checks_limit;
-	uint32_t	      maxrrperset;
-	uint32_t	      maxtypepername;
-	uint32_t	      max_delegation_servers;
-	uint16_t	      max_queries;
-	uint8_t		      max_restarts;
+
+	/*
+	 * EDNS Client Subnet (RFC 7871) in queries to authoritative
+	 * servers.
+	 */
+	dns_ecszones_t *ecszones;   /* Domains that get the option */
+	isc_buffer_t   *ecstypes;   /* Query types that get the option */
+	bool		ecsconf;    /* 'ecs-zones' or 'ecs-forward' is set */
+	uint8_t		ecsbits4;   /* Source prefix length, IPv4 */
+	uint8_t		ecsbits6;   /* Source prefix length, IPv6 */
+	dns_acl_t      *ecsforward; /* Clients that can set the subnet */
+	bool		ecsprivacy; /* Send no address by default */
+
+	dns_ttl_t	    maxcachettl;
+	dns_ttl_t	    maxncachettl;
+	dns_ttl_t	    mincachettl;
+	dns_ttl_t	    minncachettl;
+	uint32_t	    nta_lifetime;
+	uint32_t	    nta_recheck;
+	char		   *nta_file;
+	dns_ttl_t	    prefetch_trigger;
+	dns_ttl_t	    prefetch_eligible;
+	in_port_t	    dstport;
+	dns_aclenv_t	   *aclenv;
+	dns_rdatatype_t	    preferred_glue;
+	bool		    flush;
+	bool		    checknames;
+	uint16_t	    maxudp;
+	dns_ttl_t	    staleanswerttl;
+	dns_stale_answer_t  staleanswersok;	/* rndc setting */
+	bool		    staleanswersenable; /* named.conf setting */
+	uint32_t	    staleanswerclienttimeout;
+	uint16_t	    nocookieudp;
+	uint16_t	    padding;
+	dns_acl_t	   *pad_acl;
+	dns_dns64list_t	    dns64;
+	unsigned int	    dns64cnt;
+	bool		    usedns64;
+	dns_rpz_zones_t	   *rpzs;
+	dns_catz_zones_t   *catzs;
+	dns_dlzdblist_t	    dlz_searched;
+	dns_dlzdblist_t	    dlz_unsearched;
+	uint32_t	    fail_ttl;
+	dns_badcache_t	   *failcache;
+	dns_unreachcache_t *unreachcache;
+	unsigned int	    udpsize;
+	uint32_t	    sig0key_checks_limit;
+	uint32_t	    sig0message_checks_limit;
+	uint32_t	    maxrrperset;
+	uint32_t	    maxtypepername;
+	uint32_t	    max_delegation_servers;
+	uint16_t	    max_queries;
+	uint8_t		    max_restarts;
 
 	/*
 	 * Configurable data for server use only,

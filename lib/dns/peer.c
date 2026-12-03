@@ -64,6 +64,8 @@ struct dns_peer {
 	bool force_tcp;
 	bool tcp_keepalive;
 	bool check_axfr_id;
+	bool support_ecs;
+	bool ignore_ecs;
 	dns_name_t *key;
 	isc_sockaddr_t *transfer_source;
 	isc_sockaddr_t *notify_source;
@@ -99,6 +101,8 @@ enum {
 	SERVER_PADDING_BIT,
 	REQUEST_TCP_KEEPALIVE_BIT,
 	REQUIRE_COOKIE_BIT,
+	SUPPORT_ECS_BIT,
+	IGNORE_ECS_BIT,
 	DNS_PEER_FLAGS_COUNT,
 	REQUEST_ZONEVERSION
 };
@@ -353,6 +357,7 @@ peer_delete(dns_peer_t **peer) {
 
 ACCESS_OPTION(bogus, BOGUS_BIT, bool, bogus)
 ACCESS_OPTION(forcetcp, FORCE_TCP_BIT, bool, force_tcp)
+ACCESS_OPTION(ignoreecs, IGNORE_ECS_BIT, bool, ignore_ecs)
 ACCESS_OPTION(maxudp, SERVER_MAXUDP_BIT, uint16_t, maxudp)
 ACCESS_OPTION(provideixfr, PROVIDE_IXFR_BIT, bool, provide_ixfr)
 ACCESS_OPTION(requestexpire, REQUEST_EXPIRE_BIT, bool, request_expire)
@@ -364,6 +369,7 @@ ACCESS_OPTION(requestzoneversion, REQUEST_ZONEVERSION, bool,
 	      request_zoneversion)
 ACCESS_OPTION(requirecookie, REQUIRE_COOKIE_BIT, bool, require_cookie)
 ACCESS_OPTION(sendcookie, SEND_COOKIE_BIT, bool, send_cookie)
+ACCESS_OPTION(supportecs, SUPPORT_ECS_BIT, bool, support_ecs)
 ACCESS_OPTION(supportedns, SUPPORT_EDNS_BIT, bool, support_edns)
 ACCESS_OPTION(tcpkeepalive, REQUEST_TCP_KEEPALIVE_BIT, bool, tcp_keepalive)
 ACCESS_OPTION(transferformat, SERVER_TRANSFER_FORMAT_BIT, dns_transfer_format_t,

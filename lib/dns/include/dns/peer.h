@@ -140,6 +140,18 @@ isc_result_t
 dns_peer_getrequestexpire(dns_peer_t *peer, bool *retval);
 
 isc_result_t
+dns_peer_setsupportecs(dns_peer_t *peer, bool newval);
+
+isc_result_t
+dns_peer_getsupportecs(dns_peer_t *peer, bool *retval);
+
+isc_result_t
+dns_peer_setignoreecs(dns_peer_t *peer, bool newval);
+
+isc_result_t
+dns_peer_getignoreecs(dns_peer_t *peer, bool *retval);
+
+isc_result_t
 dns_peer_setsupportedns(dns_peer_t *peer, bool newval);
 
 isc_result_t
