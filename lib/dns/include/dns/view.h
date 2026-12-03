@@ -1261,3 +1261,47 @@ dns_view_setmaxdelegationservers(dns_view_t *view, uint32_t max_servers);
  * Set the maximum number of delegation nameservers processed when looking up
  * their IP addresses.
  */
+
+bool
+dns_view_clientsubnet(dns_view_t *view, const dns_name_t *name,
+		      dns_rdatatype_t type, const isc_netaddr_t *client,
+		      const dns_ecs_t *option, dns_ecs_t *subnet);
+/*%<
+ * Find the client subnet (RFC 7871) of a recursive query for 'name' and
+ * 'type'.  The cache lookup and the fetch of one query must agree on
+ * the subnet, so both take it from here.
+ *
+ * 'client' is the address of the client.  'option' is the client subnet
+ * option of the query when the view accepts it from this client, else
+ * NULL.
+ *
+ * When 'name' is in 'ecs-zones' and 'type' is in 'ecs-types', the subnet
+ * is the address prefix of 'option', or else of 'client', cut to the
+ * source prefix length that 'ecs-zones' or 'ecs-bits' gives.  It is the
+ * subnet of dns_ecs_setnoaddress(), a request for an answer for no
+ * subnet, when 'option' has no address, and for a client without an
+ * option when 'ecs-privacy' is set.
+ *
+ * For every other name and type the query has no subnet, with one
+ * exception: an 'option' without an address stays a request for an
+ * answer for no subnet, which goes on to the forwarders.
+ *
+ * In a view that has no 'ecs-zones' and no 'ecs-forward', no query has
+ * a subnet.
+ *
+ * Returns:
+ *
+ *\li	true: '*subnet' is the subnet for dns_resolver_createfetch() and
+ *	for the cache lookup.
+ *
+ *\li	false: the query has no subnet, and '*subnet' is initialised.
+ *
+ * Requires:
+ *
+ *\li	'view' is a valid view.
+ *
+ *\li	'client' is an IPv4 or an IPv6 address.
+ *
+ *\li	'option' is NULL, or an IPv4 or an IPv6 prefix, or it has no
+ *	address.
+ */
