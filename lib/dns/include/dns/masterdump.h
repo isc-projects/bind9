@@ -106,7 +106,7 @@ typedef struct dns_master_style dns_master_style_t;
 /*% Output in YAML style. */
 #define DNS_STYLEFLAG_YAML 0x080000000ULL
 
-/*% Print ECS cache entries as comments (reserved for future use). */
+/*% Print the cache entries for single client subnets, as comments. */
 #define DNS_STYLEFLAG_ECSCACHE 0x100000000ULL
 
 /*% Print expired cache entries. */
@@ -155,6 +155,14 @@ extern const dns_master_style_t dns_master_style_cache;
  * this also prints expired entries.
  */
 extern const dns_master_style_t dns_master_style_cache_with_expired;
+
+/*%
+ * A master style format designed for cache files, which also prints
+ * the entries that are valid for one client subnet only (EDNS Client
+ * Subnet).  Each of them is a comment with the address prefix at its
+ * end, and each record line has the owner name.
+ */
+extern const dns_master_style_t dns_master_style_ecscache;
 
 /*%
  * A master style that prints name, ttl, class, type, and value on

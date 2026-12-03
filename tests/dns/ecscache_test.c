@@ -34,6 +34,7 @@
 #include <dns/db.h>
 #include <dns/ecs.h>
 #include <dns/lib.h>
+#include <dns/masterdump.h>
 #include <dns/message.h>
 #include <dns/name.h>
 #include <dns/ncache.h>
@@ -1289,6 +1290,89 @@ ISC_LOOP_TEST_IMPL(iterator) {
 }
 
 /*
+ * Dump the cache in 'style' and return the text.
+ */
+static char *
+dump(fixture_t *f, const dns_master_style_t *style, char *text, size_t size) {
+	FILE *stream = tmpfile();
+	isc_result_t result;
+	size_t len;
+
+	assert_non_null(stream);
+
+	result = dns_master_dumptostream(f->mctx, f->db, NULL, style,
+					 dns_masterformat_text, NULL, stream);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	assert_int_equal(fseek(stream, 0, SEEK_SET), 0);
+	len = fread(text, 1, size - 1, stream);
+	assert_true(feof(stream));
+	text[len] = '\0';
+	fclose(stream);
+
+	return text;
+}
+
+/*
+ * The cache dump for client subnets shows the answers for single
+ * subnets as comments with the address prefix, and marks the answers
+ * that are valid for all subnets.
+ */
+ISC_LOOP_TEST_IMPL(dump) {
+	fixture_t f;
+	dns_clientinfo_t ci;
+	isc_result_t result;
+	char text[8192];
+
+	fixture_init(&f);
+
+	result = add(&f, dns_rdatatype_a, "192.0.2.1", dns_trust_answer, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = add(&f, dns_rdatatype_txt, "text", dns_trust_answer,
+		     subnet(&ci, "10.1.2.0", 24, 0));
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = add(&f, dns_rdatatype_a, "192.0.2.16", dns_trust_answer,
+		     subnet(&ci, "10.1.2.0", 24, 16));
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = add(&f, dns_rdatatype_a, "192.0.2.32", dns_trust_answer,
+		     subnet(&ci, "10.1.2.0", 24, 32));
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = add(&f, dns_rdatatype_aaaa, "2001:db8::48", dns_trust_answer,
+		     subnet(&ci, "2001:db8::", 56, 48));
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = add(&f, dns_rdatatype_rrsig, RRSIG_A, dns_trust_answer,
+		     subnet(&ci, "10.1.2.0", 24, 32));
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dump(&f, &dns_master_style_cache, text, sizeof(text));
+	assert_non_null(strstr(text, "A\t192.0.2.1\n"));
+	assert_non_null(strstr(text, "\"text\"\n"));
+	assert_null(strstr(text, "192.0.2.16"));
+	assert_null(strstr(text, "address prefix"));
+	assert_null(strstr(text, "client subnets"));
+
+	dump(&f, &dns_master_style_ecscache, text, sizeof(text));
+	assert_non_null(strstr(text, "A\t192.0.2.1\n"));
+	assert_non_null(strstr(text, "; valid for all client subnets\n"
+				     "www.example."));
+	assert_non_null(strstr(text, "\"text\"\n"));
+	assert_non_null(strstr(text, ";www.example."));
+	assert_non_null(strstr(text, "\tA\t192.0.2.16 ;; address prefix = "
+				     "10.1.0.0/16\n"));
+	assert_non_null(strstr(text, "\tA\t192.0.2.32 ;; address prefix = "
+				     "10.1.2.0/24/32\n"));
+	assert_non_null(strstr(text, "\tAAAA\t2001:db8::48 ;; address prefix "
+				     "= 2001:db8::/48\n"));
+
+	/* A signature has more than one line in the rest of the dump. */
+	assert_non_null(strstr(text, "\tRRSIG\t" RRSIG_A " ;; address prefix "
+				     "= 10.1.2.0/24/32\n"));
+
+	fixture_destroy(&f);
+	isc_loopmgr_shutdown();
+}
+
+/*
  * When the cache is full, it removes answers for single subnets like
  * all other data, and it stays in a consistent state.
  */
@@ -1356,6 +1440,7 @@ ISC_TEST_ENTRY_CUSTOM(flushnode, setup_managers, teardown_managers)
 ISC_TEST_ENTRY_CUSTOM(type_limit, setup_managers, teardown_managers)
 ISC_TEST_ENTRY_CUSTOM(bad_subnet, setup_managers, teardown_managers)
 ISC_TEST_ENTRY_CUSTOM(iterator, setup_managers, teardown_managers)
+ISC_TEST_ENTRY_CUSTOM(dump, setup_managers, teardown_managers)
 ISC_TEST_ENTRY_CUSTOM(overmem, setup_managers, teardown_managers)
 ISC_TEST_LIST_END
 
