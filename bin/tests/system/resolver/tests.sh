@@ -536,7 +536,7 @@ echo_i "check resolution on the listening port ($n)"
 ret=0
 dig_with_opts +tcp +tries=2 +time=5 mx example.net @10.53.0.7 >dig.ns7.out.${n} || ret=2
 grep "status: NOERROR" dig.ns7.out.${n} >/dev/null || ret=1
-grep "ANSWER: 1" dig.ns7.out.${n} >/dev/null || ret=1
+grep "ANSWER: 1," dig.ns7.out.${n} >/dev/null || ret=1
 if [ $ret != 0 ]; then
   echo_i "failed"
   ret=1
