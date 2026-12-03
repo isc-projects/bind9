@@ -545,6 +545,8 @@ init_desc(void) {
 			"queries retried over TCP after a response with "
 			"mismatched query id",
 			"MismatchTCP");
+	SET_RESSTATDESC(ecsout, "EDNS client subnet options sent", "ECSOut");
+	SET_RESSTATDESC(ecsin, "EDNS client subnet options received", "ECSIn");
 
 	INSIST(i == dns_resstatscounter_max);
 

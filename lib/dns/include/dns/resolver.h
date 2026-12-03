@@ -57,6 +57,7 @@
 #include <isc/tls.h>
 #include <isc/types.h>
 
+#include <dns/ecs.h>
 #include <dns/ede.h>
 #include <dns/fixedname.h>
 #include <dns/message.h>
@@ -92,6 +93,7 @@ struct dns_fetchresponse {
 	dns_name_t	     *foundname;
 	const isc_sockaddr_t *client;
 	dns_messageid_t	      id;
+	dns_ecs_t	      ecs;
 	isc_loop_t	     *loop;
 	isc_job_cb	      cb;
 	void		     *arg;
@@ -146,6 +148,16 @@ enum {
 	 * from the response into delegdb.
 	 */
 	DNS_FETCHOPT_PRIMING = 1 << 20,
+
+	/*
+	 * EDNS Client Subnet.  dns_resolver_createfetch() sets these from
+	 * its 'ecs' argument; a caller does not set them.  SENDECS: send
+	 * the option to the servers of the domains in 'ecs-zones' and to
+	 * forwarders.  ECSPRIVATE: send the option, which has a source
+	 * prefix length of 0, to forwarders only.
+	 */
+	DNS_FETCHOPT_SENDECS = 1 << 21,
+	DNS_FETCHOPT_ECSPRIVATE = 1 << 22,
 
 	/*% EDNS version bits: */
 	DNS_FETCHOPT_EDNSVERSIONSET = 1 << 23,
@@ -272,12 +284,12 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 			 dns_rdatatype_t type, const dns_name_t *domain,
 			 dns_delegset_t *delegset, dns_forwarders_t *forwarders,
 			 const isc_sockaddr_t *client, dns_messageid_t id,
-			 unsigned int options, unsigned int depth,
-			 isc_counter_t *qc, isc_counter_t *gqc,
-			 fetchctx_t *parent, isc_loop_t *loop, isc_job_cb cb,
-			 void *arg, dns_edectx_t *edectx,
-			 dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
-			 dns_fetch_t **fetchp);
+			 const dns_ecs_t *ecs, unsigned int options,
+			 unsigned int depth, isc_counter_t *qc,
+			 isc_counter_t *gqc, fetchctx_t *parent,
+			 isc_loop_t *loop, isc_job_cb cb, void *arg,
+			 dns_edectx_t *edectx, dns_rdataset_t *rdataset,
+			 dns_rdataset_t *sigrdataset, dns_fetch_t **fetchp);
 /*%<
  * Recurse to answer a question.
  *
@@ -303,6 +315,20 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
  *	must remain stable until after 'action' has been called or
  *	dns_resolver_cancelfetch() is called.
  *
+ *\li	'ecs' is the client subnet (EDNS Client Subnet, RFC 7871) on
+ *	whose behalf the fetch is done, or NULL.  When 'name' is in
+ *	'ecs-zones' and 'type' is in 'ecs-types' of the view, queries to
+ *	the servers of domains in 'ecs-zones' and to forwarders carry it,
+ *	and the cache keeps each answer for the subnets that the server
+ *	gave it for.  A source prefix length of 0 asks the servers to use
+ *	no subnet; such an option also goes to forwarders when the name
+ *	or the type is not in the lists, and the cache keeps the answer
+ *	to it for such fetches only.  For every other name and type a
+ *	subnet has no effect.  The fetch response returns the subnet with
+ *	the scope prefix length of the answer in its 'ecs' member; the
+ *	source prefix length there is 0 and the scope prefix length 0xff
+ *	when the fetch did not use 'ecs'.
+ *
  *\li	Fetches for type RRSIG are rejected with #DNS_R_FORMERR;
  *	no such queries are sent to authoritative servers.
  *
@@ -314,6 +340,10 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
  *\li	'res' is a valid resolver that has been frozen.
  *
  *\li	'name' is a valid name.
+ *
+ *\li	'ecs' is NULL, or its address family is AF_INET or AF_INET6 and
+ *	its source prefix length is not longer than the address, or its
+ *	address family is AF_UNSPEC and its source prefix length is 0.
  *
  *\li	'domain' is a valid name or NULL.
  *

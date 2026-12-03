@@ -8590,6 +8590,12 @@ Resolver Statistics Counters
 ``Priming``
     This indicates the number of priming fetches performed by the resolver.
 
+``ECSOut``
+    This indicates the number of EDNS Client Subnet options sent.
+
+``ECSIn``
+    This indicates the number of EDNS Client Subnet options received.
+
 .. _resolver_rtt_stats:
 
 Resolver Queries Response Time counters

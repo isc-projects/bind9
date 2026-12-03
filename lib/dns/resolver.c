@@ -52,6 +52,7 @@
 #include <dns/dns64.h>
 #include <dns/dnstap.h>
 #include <dns/ds.h>
+#include <dns/ecs.h>
 #include <dns/ede.h>
 #include <dns/edns.h>
 #include <dns/forward.h>
@@ -279,6 +280,9 @@ typedef struct query {
 	unsigned int options;
 	unsigned int attributes;
 	unsigned int udpsize;
+	bool ignoreecs;	    /* 'ignore-ecs-opt' is set for the server */
+	bool haveecs;	    /* the response has a client subnet option */
+	dns_ecs_t replyecs; /* the option of the response */
 	unsigned char data[512];
 } resquery_t;
 
@@ -345,6 +349,7 @@ struct fetchctx {
 	dns_name_t *name;
 	dns_rdatatype_t type;
 	unsigned int options;
+	dns_ecs_t ecs; /* client subnet; the scope is that of the answer */
 	fctxcount_t *counter;
 	char *info;
 	isc_mem_t *mctx;
@@ -557,9 +562,15 @@ enum {
 
 #define CHECKNTA(f) (((f)->options & DNS_FETCHOPT_NONTA) == 0)
 
+/*% The fetch has a client subnet. */
+#define USEECS(f) \
+	(((f)->options & (DNS_FETCHOPT_SENDECS | DNS_FETCHOPT_ECSPRIVATE)) != 0)
+
 typedef struct {
 	dns_adbaddrinfo_t *addrinfo;
 	fetchctx_t *fctx;
+	bool havesubnet;
+	dns_ecs_t subnet;
 } dns_valarg_t;
 
 struct dns_fetch {
@@ -857,9 +868,9 @@ static isc_result_t
 get_attached_fctx(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 		  dns_rdatatype_t type, const dns_name_t *domain,
 		  dns_delegset_t *delegset, const isc_sockaddr_t *client,
-		  unsigned int options, unsigned int depth, isc_counter_t *qc,
-		  isc_counter_t *gqc, fetchctx_t *parent, fetchctx_t **fctxp,
-		  bool *new_fctx);
+		  const dns_ecs_t *ecs, unsigned int options,
+		  unsigned int depth, isc_counter_t *qc, isc_counter_t *gqc,
+		  fetchctx_t *parent, fetchctx_t **fctxp, bool *new_fctx);
 
 /*%
  * The structure and functions defined below implement the resolver
@@ -1067,6 +1078,9 @@ static isc_result_t
 rctx_lameserver(respctx_t *rctx);
 
 static isc_result_t
+rctx_ecs(respctx_t *rctx);
+
+static isc_result_t
 rctx_dispfail(respctx_t *rctx);
 
 static isc_result_t
@@ -1102,7 +1116,8 @@ set_stats(dns_resolver_t *res, isc_statscounter_t counter, uint64_t val) {
 static void
 valcreate(fetchctx_t *fctx, dns_message_t *message, dns_adbaddrinfo_t *addrinfo,
 	  dns_linkedname_t *name, dns_rdatatype_t type,
-	  dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset) {
+	  dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
+	  const dns_ecs_t *subnet) {
 	dns_validator_t *validator = NULL;
 	dns_valarg_t *valarg = NULL;
 	unsigned int valoptions = 0;
@@ -1112,6 +1127,10 @@ valcreate(fetchctx_t *fctx, dns_message_t *message, dns_adbaddrinfo_t *addrinfo,
 	*valarg = (dns_valarg_t){
 		.addrinfo = addrinfo,
 	};
+	if (subnet != NULL) {
+		valarg->havesubnet = true;
+		valarg->subnet = *subnet;
+	}
 
 	fetchctx_attach(fctx, &valarg->fctx);
 
@@ -1730,6 +1749,19 @@ fctx_sendevents(fetchctx_t *fctx, isc_result_t result) {
 			dns_ede_copy(resp->edectx, &fctx->edectx);
 		}
 
+		/*
+		 * A negative answer is in the cache for the clients of
+		 * all subnets, whatever scope the server gave it.
+		 */
+		if (USEECS(fctx)) {
+			resp->ecs = fctx->ecs;
+			if (resp->result == DNS_R_NCACHENXDOMAIN ||
+			    resp->result == DNS_R_NCACHENXRRSET)
+			{
+				resp->ecs.scope = 0;
+			}
+		}
+
 		FCTXTRACE("post response event");
 		isc_async_run(resp->loop, resp->cb, resp);
 	}
@@ -1777,6 +1809,106 @@ fctx_sendevents(fetchctx_t *fctx, isc_result_t result) {
 	}
 }
 
+static bool
+ecs_valid(const dns_ecs_t *ecs) {
+	if (ecs->addr.family == AF_INET) {
+		return ecs->source <= 32;
+	}
+	if (ecs->addr.family == AF_INET6) {
+		return ecs->source <= 128;
+	}
+	return ecs->addr.family == AF_UNSPEC && ecs->source == 0;
+}
+
+/*
+ * Write the client subnet option of a query (RFC 7871, section 6) to
+ * 'buf', which has room for 20 octets.  Return the length of the option.
+ */
+static uint16_t
+ecs_towire(const dns_ecs_t *ecs, unsigned int transport, unsigned char *buf) {
+	size_t addrlen = (ecs->source + 7) / 8;
+	unsigned int af = ecs->addr.family;
+	uint16_t family = 0;
+
+	/*
+	 * An option without address bits takes the family of the
+	 * transport, because some servers ignore an option that has
+	 * family 0 (RFC 7871, section 7.1.2).
+	 */
+	if (ecs->source == 0) {
+		af = transport;
+	}
+	if (af == AF_INET) {
+		family = 1;
+	} else if (af == AF_INET6) {
+		family = 2;
+	}
+
+	buf[0] = family >> 8;
+	buf[1] = family & 0xff;
+	buf[2] = ecs->source;
+	buf[3] = 0; /* scope prefix length */
+	if (addrlen > 0) {
+		memmove(buf + 4, &ecs->addr.type, addrlen);
+		if ((ecs->source % 8) != 0) {
+			buf[4 + addrlen - 1] &= ~0U << (8 - (ecs->source % 8));
+		}
+	}
+
+	return 4 + addrlen;
+}
+
+/*
+ * Read the client subnet option of a response.  The parser of the OPT
+ * record checked the form of the option before.
+ */
+static bool
+ecs_fromwire(const unsigned char *data, size_t len, dns_ecs_t *ecs) {
+	uint16_t family;
+	uint8_t source, scope;
+	size_t addrlen;
+
+	if (len < 4) {
+		return false;
+	}
+
+	family = (data[0] << 8) | data[1];
+	source = data[2];
+	scope = data[3];
+	addrlen = (source + 7) / 8;
+	if (len != 4 + addrlen) {
+		return false;
+	}
+
+	dns_ecs_init(ecs);
+	if (family == 1 && source <= 32 && scope <= 32) {
+		ecs->addr.family = AF_INET;
+	} else if (family == 2 && source <= 128 && scope <= 128) {
+		ecs->addr.family = AF_INET6;
+	} else if (family != 0 || source != 0 || scope != 0) {
+		return false;
+	}
+
+	memmove(&ecs->addr.type, data + 4, addrlen);
+	ecs->source = source;
+	ecs->scope = scope;
+
+	return true;
+}
+
+/*
+ * The scope prefix length of the answer in the response to 'query'.  It
+ * is 0, an answer for each subnet, when the server got no client subnet
+ * option or sent none back (RFC 7871, section 7.3).
+ */
+static uint8_t
+query_scope(resquery_t *query) {
+	if ((query->options & DNS_FETCHOPT_SENDECS) != 0 && query->haveecs) {
+		return query->replyecs.scope;
+	}
+	return 0;
+}
+
 static uint32_t
 fctx_hash(fetchctx_t *fctx) {
 	isc_hash32_t hash32;
@@ -1784,6 +1916,7 @@ fctx_hash(fetchctx_t *fctx) {
 	isc_hash32_hash(&hash32, fctx->name->ndata, fctx->name->length, false);
 	isc_hash32_hash(&hash32, &fctx->options, sizeof(fctx->options), true);
 	isc_hash32_hash(&hash32, &fctx->type, sizeof(fctx->type), true);
+	dns_ecs_hash(&fctx->ecs, &hash32);
 	return isc_hash32_finalize(&hash32);
 }
 
@@ -1794,6 +1927,7 @@ fctx_match(struct cds_lfht_node *ht_node, const void *key) {
 	const fetchctx_t *fctx1 = key;
 
 	return fctx0->options == fctx1->options && fctx0->type == fctx1->type &&
+	       dns_ecs_equals(&fctx0->ecs, &fctx1->ecs) &&
 	       dns_name_equal(fctx0->name, fctx1->name);
 }
 
@@ -2276,6 +2410,23 @@ fctx_query(fetchctx_t *fctx, dns_adbaddrinfo_t *addrinfo,
 	fetchctx_attach(fctx, &query->fctx);
 	query->magic = QUERY_MAGIC;
 
+	/*
+	 * A forwarder gets the client subnet option for each name in
+	 * 'ecs-zones'.  An authoritative server gets it only when its
+	 * domain is in 'ecs-zones': the servers of the root and of the
+	 * parent domains must not see the client subnet.
+	 */
+	if (ISFORWARDER(addrinfo)) {
+		if ((query->options & DNS_FETCHOPT_ECSPRIVATE) != 0) {
+			query->options |= DNS_FETCHOPT_SENDECS;
+		}
+	} else if ((query->options & DNS_FETCHOPT_SENDECS) != 0 &&
+		   !dns_ecszones_name_allowed(res->view->ecszones, fctx->domain,
+					      NULL, NULL))
+	{
+		query->options &= ~DNS_FETCHOPT_SENDECS;
+	}
+
 	if ((query->options & DNS_FETCHOPT_TCP) == 0) {
 		if (dns_adb_overquota(fctx->adb, addrinfo)) {
 			UNLOCK(&fctx->lock);
@@ -2588,6 +2739,16 @@ resquery_send(resquery_t *query) {
 	isc_netaddr_fromsockaddr(&ipaddr, &query->addrinfo->sockaddr);
 	(void)dns_peerlist_peerbyaddr(fctx->res->view->peers, &ipaddr, &peer);
 
+	if (peer != NULL) {
+		bool supportecs = true;
+
+		(void)dns_peer_getsupportecs(peer, &supportecs);
+		if (!supportecs) {
+			query->options &= ~DNS_FETCHOPT_SENDECS;
+		}
+		(void)dns_peer_getignoreecs(peer, &query->ignoreecs);
+	}
+
 	/*
 	 * The ADB does not know about servers with "edns no".  Check
 	 * this, and then inform the ADB for future use.
@@ -2781,6 +2942,23 @@ resquery_send(resquery_t *query) {
 				dns_message_setpadding(fctx->qmessage, padding);
 			}
 
+			if ((query->options & DNS_FETCHOPT_SENDECS) != 0) {
+				unsigned char ecsbuf[4 + 16];
+				dns_ednsopt_t option = {
+					.code = DNS_OPT_CLIENT_SUBNET,
+					.value = ecsbuf,
+				};
+
+				option.length = ecs_towire(
+					&fctx->ecs, ipaddr.family, ecsbuf);
+				result = dns_message_ednsaddopt(fctx->qmessage,
+								&option);
+				if (result != ISC_R_SUCCESS) {
+					goto cleanup_message;
+				}
+				inc_stats(res, dns_resstatscounter_ecsout);
+			}
+
 			result = dns_message_setopt(fctx->qmessage);
 			if (result == ISC_R_SUCCESS) {
 				if (reqnsid) {
@@ -2821,10 +2999,12 @@ resquery_send(resquery_t *query) {
 	add_triededns(fctx, &query->addrinfo->sockaddr);
 
 	/*
-	 * Clear CD if EDNS is not in use.
+	 * Clear CD if EDNS is not in use.  The query has no client subnet
+	 * option then.
 	 */
 	if ((query->options & DNS_FETCHOPT_NOEDNS0) != 0) {
 		fctx->qmessage->flags &= ~DNS_MESSAGEFLAG_CD;
+		query->options &= ~DNS_FETCHOPT_SENDECS;
 	}
 
 	/*
@@ -4460,7 +4640,7 @@ fctx_try(fetchctx_t *fctx, bool retrying) {
 		fetchctx_ref(fctx);
 		result = dns_resolver_createfetch(
 			fctx->res, fctx->qmin.name, fctx->qmintype,
-			fctx->domain, fctx->delegset, NULL, NULL, 0,
+			fctx->domain, fctx->delegset, NULL, NULL, 0, NULL,
 			options | DNS_FETCHOPT_QMINFETCH, 0, fctx->qc,
 			fctx->gqc, fctx, fctx->loop, resume_qmin, fctx,
 			&fctx->edectx, &fctx->qmin.rdataset,
@@ -4874,6 +5054,7 @@ fctx_add_event(fetchctx_t *fctx, isc_loop_t *loop, const isc_sockaddr_t *client,
 	isc_mem_attach(fctx->mctx, &resp->mctx);
 
 	resp->foundname = dns_fixedname_initname(&resp->fname);
+	dns_ecs_init(&resp->ecs);
 	ISC_LIST_APPEND(fctx->resps, resp, link);
 }
 
@@ -4906,18 +5087,19 @@ log_ns_ttl(fetchctx_t *fctx, const char *where) {
 		      where, namebuf, domainbuf, fctx->ns_ttl_ok, fctx->ns_ttl);
 }
 
-#define fctx_create(res, loop, name, type, domain, nameservers, client,  \
-		    options, depth, qc, gqp, parent, fctxp)              \
-	fctx__create(res, loop, name, type, domain, nameservers, client, \
-		     options, depth, qc, gqp, parent, fctxp, __func__,   \
+#define fctx_create(res, loop, name, type, domain, nameservers, client, ecs,  \
+		    options, depth, qc, gqp, parent, fctxp)                   \
+	fctx__create(res, loop, name, type, domain, nameservers, client, ecs, \
+		     options, depth, qc, gqp, parent, fctxp, __func__,        \
 		     __FILE__, __LINE__)
 static isc_result_t
 fctx__create(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 	     dns_rdatatype_t type, const dns_name_t *domain,
 	     dns_delegset_t *delegset, const isc_sockaddr_t *client,
-	     unsigned int options, unsigned int depth, isc_counter_t *qc,
-	     isc_counter_t *gqc, fetchctx_t *parent, fetchctx_t **fctxp,
-	     const char *func, const char *file, const unsigned int line) {
+	     const dns_ecs_t *ecs, unsigned int options, unsigned int depth,
+	     isc_counter_t *qc, isc_counter_t *gqc, fetchctx_t *parent,
+	     fetchctx_t **fctxp, const char *func, const char *file,
+	     const unsigned int line) {
 	fetchctx_t *fctx = NULL;
 	isc_result_t result;
 	isc_result_t iresult;
@@ -4940,6 +5122,7 @@ fctx__create(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 	*fctx = (fetchctx_t){ .type = type,
 			      .qmintype = type,
 			      .options = options,
+			      .ecs = *ecs,
 			      .tid = isc_tid(),
 			      .state = fetchstate_active,
 			      .depth = depth,
@@ -5559,19 +5742,39 @@ getrrsig(dns_linkedname_t *name, dns_rdatatype_t type) {
 	return NULL;
 }
 
+/*
+ * Give the cache the client subnet that an rdataset is valid for.
+ * Without 'subnet' the rdataset is valid for a client of each subnet.
+ */
+static dns_clientinfo_t *
+subnet_clientinfo(const dns_ecs_t *subnet, dns_clientinfomethods_t *cm,
+		  dns_clientinfo_t *ci) {
+	dns_clientinfomethods_init(cm, NULL);
+	dns_clientinfo_init(ci, NULL, NULL, NULL);
+	if (subnet == NULL) {
+		return NULL;
+	}
+	ci->ecs = *subnet;
+	return ci;
+}
+
 static void
-delete_rrset(fetchctx_t *fctx, dns_name_t *name, dns_rdatatype_t type) {
+delete_rrset(fetchctx_t *fctx, dns_name_t *name, dns_rdatatype_t type,
+	     const dns_ecs_t *subnet) {
 	isc_result_t result;
 	dns_dbnode_t *node = NULL;
+	dns_clientinfomethods_t cm;
+	dns_clientinfo_t ci, *clientinfo = subnet_clientinfo(subnet, &cm, &ci);
 
 	result = dns_db_findnode(fctx->cache, name, false, &node);
 	if (result != ISC_R_SUCCESS) {
 		return;
 	}
 
-	dns_db_deleterdataset(fctx->cache, node, NULL, type, 0);
-	dns_db_deleterdataset(fctx->cache, node, NULL, dns_rdatatype_rrsig,
-			      type);
+	dns_db_deleterdatasetext(fctx->cache, node, NULL, type, 0, &cm,
+				 clientinfo);
+	dns_db_deleterdatasetext(fctx->cache, node, NULL, dns_rdatatype_rrsig,
+				 type, &cm, clientinfo);
 	dns_db_detachnode(&node);
 }
 
@@ -5594,11 +5797,14 @@ alias_blocked_by_ncache(fetchctx_t *fctx, dns_rdataset_t *rdataset,
 static isc_result_t
 cache_rrset(fetchctx_t *fctx, isc_stdtime_t now, dns_name_t *name,
 	    dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
-	    dns_dbnode_t **nodep, dns_rdataset_t *added,
-	    dns_rdataset_t *addedsig, bool need_validation) {
+	    const dns_ecs_t *subnet, dns_dbnode_t **nodep,
+	    dns_rdataset_t *added, dns_rdataset_t *addedsig,
+	    bool need_validation) {
 	isc_result_t result = ISC_R_SUCCESS;
 	unsigned int options = 0, equalok = 0;
 	dns_dbnode_t *node = NULL;
+	dns_clientinfomethods_t cm;
+	dns_clientinfo_t ci, *clientinfo = subnet_clientinfo(subnet, &cm, &ci);
 
 	if (rdataset == NULL) {
 		return ISC_R_NOTFOUND;
@@ -5646,8 +5852,9 @@ cache_rrset(fetchctx_t *fctx, isc_stdtime_t now, dns_name_t *name,
 	}
 
 	if (result == ISC_R_SUCCESS) {
-		result = dns_db_addrdataset(fctx->cache, node, NULL, now,
-					    rdataset, options | equalok, added);
+		result = dns_db_addrdatasetext(fctx->cache, node, NULL, now,
+					       rdataset, options | equalok, &cm,
+					       clientinfo, added);
 	}
 
 	/*
@@ -5671,8 +5878,9 @@ cache_rrset(fetchctx_t *fctx, isc_stdtime_t now, dns_name_t *name,
 	}
 
 	if (result == ISC_R_SUCCESS && sigrdataset != NULL) {
-		result = dns_db_addrdataset(fctx->cache, node, NULL, now,
-					    sigrdataset, options, addedsig);
+		result = dns_db_addrdatasetext(fctx->cache, node, NULL, now,
+					       sigrdataset, options, &cm,
+					       clientinfo, addedsig);
 		if (result != ISC_R_SUCCESS && result != DNS_R_UNCHANGED) {
 			if (added != NULL) {
 				dns__rdataset_disassociate(added);
@@ -5804,7 +6012,7 @@ fctx_cacheauthority(fetchctx_t *fctx, dns_message_t *message,
 
 			result = cache_rrset(fctx, now, dns_name(name),
 					     rdataset, sigrdataset, NULL, NULL,
-					     NULL, false);
+					     NULL, NULL, false);
 			if (result != ISC_R_SUCCESS) {
 				continue;
 			}
@@ -5832,9 +6040,15 @@ validated(void *arg) {
 	bool negative = (val->rdataset == NULL);
 	bool chaining = (val->result == ISC_R_SUCCESS) && !negative &&
 			CHAINING(val->rdataset);
+	dns_ecs_t ecs, *subnet = NULL;
 
 	fctx = valarg->fctx;
 	valarg->fctx = NULL;
+
+	if (valarg->havesubnet) {
+		ecs = valarg->subnet;
+		subnet = &ecs;
+	}
 
 	REQUIRE(VALID_FCTX(fctx));
 	REQUIRE(fctx->tid == isc_tid());
@@ -5878,11 +6092,12 @@ validated(void *arg) {
 				 */
 				cache_rrset(fctx, now, dns_name(val->name),
 					    val->rdataset, val->sigrdataset,
-					    NULL, NULL, NULL, false);
+					    subnet, NULL, NULL, NULL, false);
 			}
 			break;
 		default:
-			delete_rrset(fctx, dns_name(val->name), val->type);
+			delete_rrset(fctx, dns_name(val->name), val->type,
+				     subnet);
 		}
 
 		add_bad(fctx, message, addrinfo, result, badns_validation);
@@ -5965,8 +6180,8 @@ validated(void *arg) {
 	 * The data was already cached as pending. Re-cache it as secure.
 	 */
 	result = cache_rrset(fctx, now, dns_name(val->name), val->rdataset,
-			     val->sigrdataset, &node, ardataset, asigrdataset,
-			     true);
+			     val->sigrdataset, subnet, &node, ardataset,
+			     asigrdataset, true);
 	if (result != ISC_R_SUCCESS) {
 		done = true;
 		goto cleanup;
@@ -5995,7 +6210,7 @@ answer_response:
 	    gettrust(val->sigrdataset) == dns_trust_secure)
 	{
 		cache_rrset(fctx, now, dns_name(&val->wild), val->rdataset,
-			    val->sigrdataset, NULL, NULL, NULL, true);
+			    val->sigrdataset, subnet, NULL, NULL, NULL, true);
 	}
 
 	/*
@@ -6228,7 +6443,7 @@ static isc_result_t
 rctx_cache_secure(respctx_t *rctx, dns_message_t *message,
 		  dns_linkedname_t *name, dns_dbnode_t *node,
 		  dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
-		  bool need_validation) {
+		  const dns_ecs_t *subnet, bool need_validation) {
 	fetchctx_t *fctx = rctx->fctx;
 	resquery_t *query = rctx->query;
 	dns_rdataset_t *ardataset = NULL, *asigset = NULL;
@@ -6281,7 +6496,8 @@ rctx_cache_secure(respctx_t *rctx, dns_message_t *message,
 			 * rdatasets needed validation.
 			 */
 			valcreate(fctx, message, query->addrinfo, name,
-				  rdataset->type, rdataset, sigrdataset);
+				  rdataset->type, rdataset, sigrdataset,
+				  subnet);
 		}
 	} else {
 		if (ANSWER(rdataset)) {
@@ -6311,8 +6527,8 @@ rctx_cache_secure(respctx_t *rctx, dns_message_t *message,
 		 */
 
 		RETERR(cache_rrset(fctx, rctx->now, dns_name(name), rdataset,
-				   sigrdataset, &node, ardataset, asigset,
-				   need_validation));
+				   sigrdataset, subnet, &node, ardataset,
+				   asigset, need_validation));
 	}
 
 	return ISC_R_SUCCESS;
@@ -6321,7 +6537,8 @@ rctx_cache_secure(respctx_t *rctx, dns_message_t *message,
 static isc_result_t
 rctx_cache_insecure(respctx_t *rctx, dns_message_t *message,
 		    dns_linkedname_t *name, dns_dbnode_t *node,
-		    dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset) {
+		    dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
+		    const dns_ecs_t *subnet) {
 	isc_result_t result;
 	fetchctx_t *fctx = rctx->fctx;
 	dns_rdataset_t *added = NULL;
@@ -6350,13 +6567,78 @@ rctx_cache_insecure(respctx_t *rctx, dns_message_t *message,
 	 * Cache the rdataset.
 	 */
 	result = cache_rrset(fctx, rctx->now, dns_name(name), rdataset, NULL,
-			     &node, added, NULL, false);
+			     subnet, &node, added, NULL, false);
 
 	return result;
 }
 
+/*
+ * The client subnet for which the cache keeps 'rdataset' of this
+ * response: NULL when the rdataset is not an answer for a client subnet.
+ * 'answer' is the client subnet for the answers of the owner name, as
+ * rctx_subnet() gave it.
+ */
+static const dns_ecs_t *
+rdataset_subnet(dns_view_t *view, const dns_ecs_t *answer,
+		dns_rdataset_t *rdataset) {
+	dns_rdatatype_t type = rdataset->type;
+
+	if (answer == NULL) {
+		return NULL;
+	}
+
+	/*
+	 * The answer to a query that asked for an answer for no subnet
+	 * is for such queries only, whatever its type is.
+	 */
+	if (dns_ecs_noaddress(answer)) {
+		return answer;
+	}
+
+	/* A signature goes with the rdataset that it covers. */
+	if (dns_rdatatype_issig(type)) {
+		type = rdataset->covers;
+	}
+
+	return dns_ecs_type_allowed(view->ecstypes, type) ? answer : NULL;
+}
+
+/*
+ * The client subnet for which the cache keeps the answers at 'name' of
+ * this response, in 'ecs'.  Return false when they are for all clients.
+ *
+ * A server that got no client subnet option, or that sent none back,
+ * gave an answer for each subnet (RFC 7871, section 7.3).  A server that
+ * got an option without address gave an answer for the queries that ask
+ * for an answer for no subnet (section 7.3.1).
+ */
+static bool
+rctx_subnet(respctx_t *rctx, dns_section_t section, const dns_name_t *name,
+	    dns_ecs_t *ecs) {
+	fetchctx_t *fctx = rctx->fctx;
+
+	if (section != DNS_SECTION_ANSWER || !USEECS(fctx)) {
+		return false;
+	}
+
+	*ecs = fctx->ecs;
+	if (ecs->source == 0) {
+		return (rctx->query->options & DNS_FETCHOPT_SENDECS) != 0;
+	}
+
+	if (!dns_ecszones_name_allowed(fctx->res->view->ecszones, name, NULL,
+				       NULL))
+	{
+		return false;
+	}
+
+	ecs->scope = query_scope(rctx->query);
+
+	return true;
+}
+
 static isc_result_t
-rctx_cachename(respctx_t *rctx, dns_message_t *message,
+rctx_cachename(respctx_t *rctx, dns_message_t *message, dns_section_t section,
 	       dns_linkedname_t *name) {
 	isc_result_t result = ISC_R_SUCCESS;
 	fetchctx_t *fctx = rctx->fctx;
@@ -6364,8 +6646,13 @@ rctx_cachename(respctx_t *rctx, dns_message_t *message,
 	dns_resolver_t *res = fctx->res;
 	dns_rdataset_t *sigrdataset = NULL;
 	dns_dbnode_t *node = NULL;
+	dns_ecs_t ecs, *answer = NULL;
 
 	FCTXTRACE("rctx_cachename");
+
+	if (rctx_subnet(rctx, section, dns_name(name), &ecs)) {
+		answer = &ecs;
+	}
 
 	/*
 	 * The appropriate bucket lock must be held.
@@ -6397,6 +6684,9 @@ rctx_cachename(respctx_t *rctx, dns_message_t *message,
 			goto cleanup;
 		}
 
+		const dns_ecs_t *subnet = rdataset_subnet(res->view, answer,
+							  rdataset);
+
 		/* Find the signature for this rdataset */
 		sigrdataset = getrrsig(name, rdataset->type);
 
@@ -6414,11 +6704,12 @@ rctx_cachename(respctx_t *rctx, dns_message_t *message,
 			 */
 			result = rctx_cache_secure(rctx, message, name, node,
 						   rdataset, sigrdataset,
-						   need_validation);
+						   subnet, need_validation);
 		} else {
 			/* Insecure domain or glue: cache the data now. */
 			result = rctx_cache_insecure(rctx, message, name, node,
-						     rdataset, sigrdataset);
+						     rdataset, sigrdataset,
+						     subnet);
 		}
 		CHECK(result);
 	}
@@ -6435,7 +6726,8 @@ rctx_cachename(respctx_t *rctx, dns_message_t *message,
 		}
 
 		valcreate(fctx, message, query->addrinfo, name, vtype,
-			  rctx->vrdataset, rctx->vsigrdataset);
+			  rctx->vrdataset, rctx->vsigrdataset,
+			  rdataset_subnet(res->view, answer, rctx->vrdataset));
 		rctx->vrdataset = NULL;
 		rctx->vsigrdataset = NULL;
 		goto cleanup;
@@ -6482,7 +6774,8 @@ rctx_cachemessage(respctx_t *rctx) {
 	{
 		MSG_SECTION_FOREACH(message, section, name) {
 			if (dns_linkedname_attrs(name)->cache) {
-				CHECK(rctx_cachename(rctx, message, name));
+				CHECK(rctx_cachename(rctx, message, section,
+						     name));
 			}
 		}
 	}
@@ -6641,7 +6934,7 @@ rctx_ncache(respctx_t *rctx) {
 		 * negative answers will be done then.
 		 */
 		valcreate(fctx, message, addrinfo, &fctx->fname.name_wl,
-			  fctx->type, NULL, NULL);
+			  fctx->type, NULL, NULL, NULL);
 		goto done;
 	}
 
@@ -7398,9 +7691,9 @@ resume_dslookup(void *arg) {
 		fetchctx_ref(fctx);
 		result = dns_resolver_createfetch(
 			res, fctx->nsname, dns_rdatatype_ns, domain, delegset,
-			NULL, NULL, 0, fctx->options, 0, fctx->qc, fctx->gqc,
-			fctx, loop, resume_dslookup, fctx, &fctx->edectx,
-			&fctx->nsrrset, NULL, &fctx->nsfetch);
+			NULL, NULL, 0, NULL, fctx->options, 0, fctx->qc,
+			fctx->gqc, fctx, loop, resume_dslookup, fctx,
+			&fctx->edectx, &fctx->nsrrset, NULL, &fctx->nsfetch);
 		if (result != ISC_R_SUCCESS) {
 			fetchctx_unref(fctx);
 			if (result == DNS_R_DUPLICATE) {
@@ -8060,6 +8353,14 @@ resquery_response_continue(void *arg, isc_result_t result) {
 	}
 
 	/*
+	 * Check the client subnet option of the response.
+	 */
+	result = rctx_ecs(rctx);
+	if (result == ISC_R_COMPLETE) {
+		goto cleanup;
+	}
+
+	/*
 	 * Optionally call dns_rdata_checkowner() and
 	 * dns_rdata_checknames() to validate the names in the response
 	 * message.
@@ -8463,6 +8764,7 @@ rctx_opt(respctx_t *rctx) {
 	bool seen_cookie = false;
 	bool seen_nsid = false;
 	bool seen_zoneversion = false;
+	bool seen_ecs = false;
 	unsigned char *nsid = NULL;
 	uint16_t nsidlen = 0;
 	unsigned char *zoneversion = NULL;
@@ -8538,6 +8840,20 @@ rctx_opt(respctx_t *rctx) {
 			seen_zoneversion = true;
 			zoneversion = isc_buffer_current(&optbuf);
 			zoneversionlen = optlen;
+			break;
+		case DNS_OPT_CLIENT_SUBNET:
+			/* Only process the first client subnet option. */
+			if (seen_ecs) {
+				break;
+			}
+			seen_ecs = true;
+
+			if (ecs_fromwire(isc_buffer_current(&optbuf), optlen,
+					 &query->replyecs))
+			{
+				query->haveecs = true;
+				inc_stats(fctx->res, dns_resstatscounter_ecsin);
+			}
 			break;
 		default:
 			break;
@@ -9727,6 +10043,7 @@ rctx_next(respctx_t *rctx) {
 	inc_stats(rctx->fctx->res, dns_resstatscounter_nextitem);
 	INSIST(rctx->query->dispentry != NULL);
 	dns_message_reset(rctx->query->rmessage, DNS_MESSAGE_INTENTPARSE);
+	rctx->query->haveecs = false;
 	result = dns_dispatch_getnext(rctx->query->dispentry);
 	return result;
 }
@@ -9754,7 +10071,7 @@ rctx_chaseds(respctx_t *rctx, dns_message_t *message,
 	fetchctx_ref(fctx);
 	result = dns_resolver_createfetch(
 		fctx->res, fctx->nsname, dns_rdatatype_ns, NULL, NULL, NULL,
-		NULL, 0, fctx->options, 0, fctx->qc, fctx->gqc, fctx,
+		NULL, 0, NULL, fctx->options, 0, fctx->qc, fctx->gqc, fctx,
 		fctx->loop, resume_dslookup, fctx, &fctx->edectx,
 		&fctx->nsrrset, NULL, &fctx->nsfetch);
 	if (result != ISC_R_SUCCESS) {
@@ -10047,6 +10364,16 @@ rctx_badserver(respctx_t *rctx, isc_result_t result) {
 		 */
 		rctx->retryopts |= DNS_FETCHOPT_TRYCD;
 		rctx->resend = true;
+	} else if (rcode == dns_rcode_refused &&
+		   (query->options & DNS_FETCHOPT_SENDECS) != 0)
+	{
+		/*
+		 * The server possibly refuses the client subnet option;
+		 * a retry without it tells (RFC 7871, section 7.3).
+		 */
+		rctx->retryopts &= ~(DNS_FETCHOPT_SENDECS |
+				     DNS_FETCHOPT_ECSPRIVATE);
+		rctx->resend = true;
 	} else {
 		rctx->broken_server = DNS_R_UNEXPECTEDRCODE;
 		rctx->next_server = true;
@@ -10059,6 +10386,86 @@ rctx_badserver(respctx_t *rctx, isc_result_t result) {
 	rctx_done(rctx, result);
 
 	return ISC_R_COMPLETE;
+}
+
+/*
+ * rctx_ecs():
+ * Check the client subnet option of the response against the query.
+ */
+static isc_result_t
+rctx_ecs(respctx_t *rctx) {
+	fetchctx_t *fctx = rctx->fctx;
+	resquery_t *query = rctx->query;
+	bool sent = (query->options & DNS_FETCHOPT_SENDECS) != 0;
+
+	if (!sent) {
+		/*
+		 * The query had no option, thus the response must have
+		 * none.  Only a view that uses client subnets is strict
+		 * about that, and 'ignore-ecs-opt' is the exception for a
+		 * server that is known to do it.
+		 */
+		if (query->haveecs && fctx->res->view->ecsconf &&
+		    !query->ignoreecs)
+		{
+			rctx->next_server = true;
+			FCTXTRACE("unexpected client subnet option");
+			rctx_done(rctx, DNS_R_FORMERR);
+			return ISC_R_COMPLETE;
+		}
+		query->haveecs = false;
+	} else if (query->haveecs) {
+		/*
+		 * The option must be the one of the query (RFC 7871,
+		 * section 7.3).  An option without address bits went out
+		 * with the family of the transport.
+		 */
+		if (fctx->ecs.source == 0) {
+			query->replyecs.addr.family = fctx->ecs.addr.family;
+		}
+		if (!dns_ecs_equals(&fctx->ecs, &query->replyecs)) {
+			rctx->next_server = true;
+			FCTXTRACE("client subnet option does not match "
+				  "the query");
+			rctx_done(rctx, DNS_R_FORMERR);
+			return ISC_R_COMPLETE;
+		}
+	}
+
+	/*
+	 * The response has no option, so the cache keeps its answer for
+	 * the clients of all subnets.  A fetch for a client subnet is one
+	 * of many for the same question, one for each subnet, whether the
+	 * server got the option or not.  That many queries are open for a
+	 * forged response, so a response that came over UDP without a
+	 * valid cookie or signature is not trusted that far: ask again
+	 * over TCP (RFC 7871, section 11.2).  A fetch for no subnet is the
+	 * only one for its question.
+	 */
+	if (!query->haveecs && fctx->ecs.source != 0 && !rctx->secured &&
+	    (rctx->retryopts & DNS_FETCHOPT_TCP) == 0)
+	{
+		if (sent && isc_log_wouldlog(ISC_LOG_INFO)) {
+			char addrbuf[ISC_SOCKADDR_FORMATSIZE];
+			isc_sockaddr_format(&query->addrinfo->sockaddr, addrbuf,
+					    sizeof(addrbuf));
+			isc_log_write(DNS_LOGCATEGORY_RESOLVER,
+				      DNS_LOGMODULE_RESOLVER, ISC_LOG_INFO,
+				      "missing expected client subnet option "
+				      "from %s",
+				      addrbuf);
+		}
+		rctx->retryopts |= DNS_FETCHOPT_TCP;
+		rctx->resend = true;
+		rctx_done(rctx, ISC_R_SUCCESS);
+		return ISC_R_COMPLETE;
+	}
+
+	if (USEECS(fctx)) {
+		fctx->ecs.scope = query_scope(query);
+	}
+
+	return ISC_R_SUCCESS;
 }
 
 /*
@@ -10345,9 +10752,10 @@ dns_resolver_prime(dns_resolver_t *res) {
 		LOCK(&res->primelock);
 		result = dns_resolver_createfetch(
 			res, dns_rootname, dns_rdatatype_ns, NULL, NULL, NULL,
-			NULL, 0, DNS_FETCHOPT_NOFORWARD | DNS_FETCHOPT_PRIMING,
-			0, NULL, NULL, NULL, isc_loop(), prime_done, res, NULL,
-			rdataset, NULL, &res->primefetch);
+			NULL, 0, NULL,
+			DNS_FETCHOPT_NOFORWARD | DNS_FETCHOPT_PRIMING, 0, NULL,
+			NULL, NULL, isc_loop(), prime_done, res, NULL, rdataset,
+			NULL, &res->primefetch);
 		UNLOCK(&res->primelock);
 
 		if (result != ISC_R_SUCCESS) {
@@ -10556,14 +10964,15 @@ static isc_result_t
 get_attached_fctx(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 		  dns_rdatatype_t type, const dns_name_t *domain,
 		  dns_delegset_t *delegset, const isc_sockaddr_t *client,
-		  unsigned int options, unsigned int depth, isc_counter_t *qc,
-		  isc_counter_t *gqc, fetchctx_t *parent, fetchctx_t **fctxp,
-		  bool *new_fctx) {
+		  const dns_ecs_t *ecs, unsigned int options,
+		  unsigned int depth, isc_counter_t *qc, isc_counter_t *gqc,
+		  fetchctx_t *parent, fetchctx_t **fctxp, bool *new_fctx) {
 	isc_result_t result;
 	fetchctx_t key = {
 		.name = UNCONST(name),
 		.options = options,
 		.type = type,
+		.ecs = *ecs,
 	};
 	fetchctx_t *fctx = NULL;
 	uint32_t hashval = fctx_hash(&key);
@@ -10579,8 +10988,8 @@ get_attached_fctx(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 	if (fctx == NULL) {
 	create:
 		result = fctx_create(res, loop, name, type, domain, delegset,
-				     client, options, depth, qc, gqc, parent,
-				     &fctx);
+				     client, ecs, options, depth, qc, gqc,
+				     parent, &fctx);
 		if (result != ISC_R_SUCCESS) {
 			rcu_read_unlock();
 			return result;
@@ -10681,12 +11090,12 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 			 dns_rdatatype_t type, const dns_name_t *domain,
 			 dns_delegset_t *delegset, dns_forwarders_t *forwarders,
 			 const isc_sockaddr_t *client, dns_messageid_t id,
-			 unsigned int options, unsigned int depth,
-			 isc_counter_t *qc, isc_counter_t *gqc,
-			 fetchctx_t *parent, isc_loop_t *loop, isc_job_cb cb,
-			 void *arg, dns_edectx_t *edectx,
-			 dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
-			 dns_fetch_t **fetchp) {
+			 const dns_ecs_t *client_ecs, unsigned int options,
+			 unsigned int depth, isc_counter_t *qc,
+			 isc_counter_t *gqc, fetchctx_t *parent,
+			 isc_loop_t *loop, isc_job_cb cb, void *arg,
+			 dns_edectx_t *edectx, dns_rdataset_t *rdataset,
+			 dns_rdataset_t *sigrdataset, dns_fetch_t **fetchp) {
 	dns_fetch_t *fetch = NULL;
 	fetchctx_t *fctx = NULL;
 	isc_result_t result = ISC_R_SUCCESS;
@@ -10695,11 +11104,13 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 	unsigned int spillat;
 	unsigned int spillatmin;
 	isc_mem_t *mctx = isc_loop_getmctx(loop);
+	dns_ecs_t ecs;
 
 	UNUSED(forwarders);
 
 	REQUIRE(VALID_RESOLVER(res));
 	REQUIRE(res->frozen);
+	REQUIRE(client_ecs == NULL || ecs_valid(client_ecs));
 
 	if (dns_rdatatype_issig(type)) {
 		return DNS_R_FORMERR;
@@ -10724,6 +11135,32 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 
 	log_fetch(name, type);
 
+	/*
+	 * A fetch for a child of another fetch gets the options of its
+	 * parent; the client subnet comes from the argument only.
+	 */
+	options &= ~(DNS_FETCHOPT_SENDECS | DNS_FETCHOPT_ECSPRIVATE);
+	dns_ecs_init(&ecs);
+	if (client_ecs != NULL) {
+		if (dns_ecszones_name_allowed(res->view->ecszones, name, NULL,
+					      NULL) &&
+		    dns_ecs_type_allowed(res->view->ecstypes, type))
+		{
+			options |= DNS_FETCHOPT_SENDECS;
+		} else if (client_ecs->source == 0) {
+			options |= DNS_FETCHOPT_ECSPRIVATE;
+		}
+		if ((options &
+		     (DNS_FETCHOPT_SENDECS | DNS_FETCHOPT_ECSPRIVATE)) != 0)
+		{
+			ecs = *client_ecs;
+			ecs.scope = 0xff;
+			if (ecs.source == 0) {
+				dns_ecs_setnoaddress(&ecs);
+			}
+		}
+	}
+
 	fetch = isc_mem_get(mctx, sizeof(*fetch));
 	*fetch = (dns_fetch_t){ 0 };
 
@@ -10741,9 +11178,9 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 		spillatmin = res->spillatmin;
 		UNLOCK(&res->lock);
 
-		result = get_attached_fctx(res, loop, name, type, domain,
-					   delegset, client, options, depth, qc,
-					   gqc, parent, &fctx, &new_fctx);
+		result = get_attached_fctx(
+			res, loop, name, type, domain, delegset, client, &ecs,
+			options, depth, qc, gqc, parent, &fctx, &new_fctx);
 		if (result != ISC_R_SUCCESS) {
 			goto fail;
 		}
@@ -10777,8 +11214,8 @@ dns_resolver_createfetch(dns_resolver_t *res, const dns_name_t *name,
 		}
 	} else {
 		result = fctx_create(res, loop, name, type, domain, delegset,
-				     client, options, depth, qc, gqc, parent,
-				     &fctx);
+				     client, &ecs, options, depth, qc, gqc,
+				     parent, &fctx);
 		if (result != ISC_R_SUCCESS) {
 			goto fail;
 		}
