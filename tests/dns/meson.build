@@ -27,6 +27,7 @@ dns_tests = [
     'dsdigest',
     'dst',
     'ecs',
+    'ecscache',
     'ede',
     'iptree',
     'kasp',

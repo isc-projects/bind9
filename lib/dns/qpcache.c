@@ -44,7 +44,9 @@
 #include <dns/callbacks.h>
 #include <dns/db.h>
 #include <dns/dbiterator.h>
+#include <dns/ecs.h>
 #include <dns/fixedname.h>
+#include <dns/iptree.h>
 #include <dns/masterdump.h>
 #include <dns/nsec.h>
 #include <dns/qp.h>
@@ -97,6 +99,19 @@
 typedef struct qpcache qpcache_t;
 
 /*%
+ * The answers of one RR type that are valid for one client subnet only
+ * (EDNS Client Subnet, RFC 7871).  A node of the address prefix tree
+ * holds the header of the type or the header of its signatures; the
+ * two are linked through 'related'.
+ */
+typedef struct qpc_ecstree qpc_ecstree_t;
+struct qpc_ecstree {
+	qpc_ecstree_t *next;
+	dns_typepair_t typepair;
+	dns_iptree_node_t *root;
+};
+
+/*%
  * This is the structure that is used for each node in the qp trie of
  * trees.
  */
@@ -137,6 +152,13 @@ struct qpcnode {
 	isc_refcount_t erefs;
 
 	struct cds_list_head headers;
+
+	/*%
+	 * The answers that are valid for one client subnet only: one
+	 * address prefix tree for each RR type.  The answers in 'headers'
+	 * are not bound to a subnet.  Locked by the node lock.
+	 */
+	qpc_ecstree_t *ecstrees;
 
 	/*%
 	 * Used for dead nodes cleaning.  This linked list is used to mark nodes
@@ -321,16 +343,30 @@ rdatasetiter_next(dns_rdatasetiter_t *iterator DNS__DB_FLARG);
 static void
 rdatasetiter_current(dns_rdatasetiter_t *iterator,
 		     dns_rdataset_t *rdataset DNS__DB_FLARG);
+static void
+rdatasetiter_current_ecs(dns_rdatasetiter_t *iterator, dns_rdataset_t *rdataset,
+			 dns_ecs_t *ecs DNS__DB_FLARG);
 
 static dns_rdatasetitermethods_t rdatasetiter_methods = {
 	rdatasetiter_destroy, rdatasetiter_first, rdatasetiter_next,
-	rdatasetiter_current
+	rdatasetiter_current, rdatasetiter_current_ecs
+};
+
+/*%
+ * One rdataset of an rdataset iterator, with the client subnet that it
+ * is valid for.
+ */
+typedef struct qpc_rditem qpc_rditem_t;
+struct qpc_rditem {
+	dns_rdataset_t rdataset;
+	dns_ecs_t ecs;
+	ISC_LINK(qpc_rditem_t) link;
 };
 
 typedef struct qpc_rditer {
 	dns_rdatasetiter_t common;
-	dns_rdataset_t *current;
-	ISC_LIST(dns_rdataset_t) rdatasets;
+	qpc_rditem_t *current;
+	ISC_LIST(qpc_rditem_t) rdatasets;
 } qpc_rditer_t;
 
 static void
@@ -623,6 +659,11 @@ qpcnode_erefs_decrement(qpcache_t *qpdb, qpcnode_t *node DNS__DB_FLARG) {
 	return true;
 }
 
+static bool
+qpcnode_isempty(qpcnode_t *node) {
+	return cds_list_empty(&node->headers) && node->ecstrees == NULL;
+}
+
 /*
  * Caller must be holding a node lock, either read or write.
  *
@@ -646,7 +687,7 @@ qpcnode_release(qpcache_t *qpdb, qpcnode_t *node, isc_rwlocktype_t *nlocktypep,
 	}
 
 	/* Handle easy and typical case first. */
-	if (!cds_list_empty(&node->headers)) {
+	if (!qpcnode_isempty(node)) {
 		goto unref;
 	}
 
@@ -673,7 +714,7 @@ qpcnode_release(qpcache_t *qpdb, qpcnode_t *node, isc_rwlocktype_t *nlocktypep,
 		}
 	}
 
-	if (!cds_list_empty(&node->headers)) {
+	if (!qpcnode_isempty(node)) {
 		goto unref;
 	}
 
@@ -778,17 +819,102 @@ setttl(dns_slabheader_t *header, isc_stdtime_t newts) {
 	header->expire = newts;
 }
 
-static size_t
-header_delete(qpcnode_t *node, dns_slabheader_t *header) {
-	/* The slabheader has already been removed from the node headers */
-	if (cds_list_empty(&header->headers_link)) {
-		return 0;
+/*
+ * The type pair that selects the address prefix tree of a header:
+ * signatures are kept with the type that they cover.
+ */
+static dns_typepair_t
+subnet_basepair(dns_typepair_t typepair) {
+	if (DNS_TYPEPAIR_TYPE(typepair) == dns_rdatatype_rrsig) {
+		return DNS_TYPEPAIR(DNS_TYPEPAIR_COVERS(typepair));
+	}
+	return typepair;
+}
+
+static qpc_ecstree_t *
+ecstree_find(qpcnode_t *node, dns_typepair_t typepair) {
+	dns_typepair_t basepair = subnet_basepair(typepair);
+
+	for (qpc_ecstree_t *tree = node->ecstrees; tree != NULL;
+	     tree = tree->next)
+	{
+		if (tree->typepair == basepair) {
+			return tree;
+		}
+	}
+	return NULL;
+}
+
+/*
+ * The part of 'max-types-per-name' that the answers for client subnets
+ * take at a node.  An address prefix tree holds a type and its
+ * signatures, thus it counts as two types.
+ */
+static uint32_t
+subnet_ntypes(qpcnode_t *node) {
+	uint32_t ntypes = 0;
+
+	for (qpc_ecstree_t *tree = node->ecstrees; tree != NULL;
+	     tree = tree->next)
+	{
+		ntypes += 2;
 	}
 
+	return ntypes;
+}
+
+static void
+ecstree_free(qpcnode_t *node, qpc_ecstree_t *tree) {
+	REQUIRE(tree->root == NULL);
+
+	qpc_ecstree_t **prevp = &node->ecstrees;
+
+	while (*prevp != tree) {
+		prevp = &(*prevp)->next;
+	}
+	*prevp = tree->next;
+
+	isc_mem_put(node->mctx, tree, sizeof(*tree));
+}
+
+/*
+ * Take a header out of its address prefix tree.  A tree node without
+ * headers and a tree without nodes do not stay behind.
+ */
+static void
+subnet_unlink(qpcnode_t *node, dns_slabheader_t *header) {
+	qpc_ecstree_t *tree = header->ecstree;
+	dns_iptree_node_t *ipnode = header->ecsnode;
+	dns_slabheader_t **datap = NULL;
+
+	header->ecsnode = NULL;
+	header->ecstree = NULL;
+
+	dns_iptree_get_data(ipnode, (void **)&datap, NULL, NULL);
+	if (*datap != header) {
+		return;
+	}
+
+	/* The other header of the pair keeps the tree node. */
+	if (header->related != NULL && header->related->ecsnode == ipnode) {
+		*datap = header->related;
+		return;
+	}
+
+	*datap = NULL;
+	dns_iptree_cleanupnode(&tree->root, ipnode, node->mctx);
+	if (tree->root == NULL) {
+		ecstree_free(node, tree);
+	}
+}
+
+/*
+ * Release a header that is not linked to its node any more.
+ */
+static size_t
+header_release(qpcnode_t *node, dns_slabheader_t *header) {
 	size_t expired = dns_rdataslab_size(header);
 	qpcache_t *qpdb = node->qpdb;
-
-	cds_list_del_init(&header->headers_link);
 
 	/*
 	 * This place is the only place where we actually need header->typepair.
@@ -807,6 +933,85 @@ header_delete(qpcnode_t *node, dns_slabheader_t *header) {
 	dns_slabheader_detach(&header);
 
 	return expired;
+}
+
+static size_t
+header_delete(qpcnode_t *node, dns_slabheader_t *header) {
+	if (SUBNET(header)) {
+		/* The slabheader has already been removed from its tree */
+		if (header->ecsnode == NULL) {
+			return 0;
+		}
+		subnet_unlink(node, header);
+	} else {
+		/* The slabheader has already been removed from the node */
+		if (cds_list_empty(&header->headers_link)) {
+			return 0;
+		}
+		cds_list_del_init(&header->headers_link);
+	}
+
+	return header_release(node, header);
+}
+
+static isc_result_t
+ecstree_destroy_cb(dns_iptree_node_t *ipnode ISC_ATTR_UNUSED, void **data,
+		   const isc_netaddr_t *addr ISC_ATTR_UNUSED,
+		   uint8_t prefixlen ISC_ATTR_UNUSED,
+		   uint8_t scope ISC_ATTR_UNUSED, void *arg) {
+	qpcnode_t *node = arg;
+	dns_slabheader_t *header = *data;
+	dns_slabheader_t *related = header->related;
+
+	*data = NULL;
+
+	header->ecsnode = NULL;
+	header->ecstree = NULL;
+	if (related != NULL) {
+		related->ecsnode = NULL;
+		related->ecstree = NULL;
+	}
+
+	(void)header_release(node, header);
+	if (related != NULL) {
+		(void)header_release(node, related);
+	}
+
+	return ISC_R_SUCCESS;
+}
+
+/*
+ * Remove an address prefix tree, with its answers, from a node.
+ */
+static void
+ecstree_destroy(qpcnode_t *node, qpc_ecstree_t *tree) {
+	(void)dns_iptree_destroy_foreach(&tree->root, node->mctx,
+					 ecstree_destroy_cb, node);
+	ecstree_free(node, tree);
+}
+
+/*
+ * Remove all the answers for client subnets from a node.
+ */
+static void
+ecstrees_destroy(qpcnode_t *node) {
+	while (node->ecstrees != NULL) {
+		ecstree_destroy(node, node->ecstrees);
+	}
+}
+
+/*
+ * Remove the address prefix tree that a node has had for the longest
+ * time.  A new tree goes to the front of the list.
+ */
+static void
+ecstree_evict(qpcnode_t *node) {
+	qpc_ecstree_t *tree = node->ecstrees;
+
+	while (tree->next != NULL) {
+		tree = tree->next;
+	}
+	ecstree_destroy(node, tree);
 }
 
 /*
@@ -1343,6 +1548,267 @@ better_answer(dns_slabheader_t *header, dns_slabheader_t *current,
 	       answer_rank(header, options) > answer_rank(current, options);
 }
 
+/*
+ * The client subnet that a cache operation is for, or NULL if the
+ * operation is not for one subnet.
+ */
+static const dns_ecs_t *
+client_subnet(const dns_clientinfo_t *clientinfo) {
+	const dns_ecs_t *ecs = NULL;
+
+	if (clientinfo == NULL) {
+		return NULL;
+	}
+
+	ecs = &clientinfo->ecs;
+	if (ecs->source == 0) {
+		return NULL;
+	}
+
+	if (ecs->addr.family == AF_INET && ecs->source <= 32) {
+		return ecs;
+	}
+
+	/*
+	 * The address prefix tree keeps an IPv4 prefix as an IPv4-mapped
+	 * IPv6 prefix, so it cannot hold an IPv6 prefix from that range.
+	 */
+	if (ecs->addr.family == AF_INET6 && ecs->source <= 128 &&
+	    !dns_ecs_isv4mappedprefix(ecs))
+	{
+		return ecs;
+	}
+
+	return NULL;
+}
+
+/*
+ * True if the cache operation is for a query that asked for an answer
+ * for no client subnet.
+ */
+static bool
+client_noaddress(const dns_clientinfo_t *clientinfo) {
+	return clientinfo != NULL && dns_ecs_noaddress(&clientinfo->ecs);
+}
+
+/*
+ * The header list of a node has the answers that are not for one client
+ * subnet.  A negative answer, and an answer that the server gave for all
+ * subnets, are for each lookup.  For the other answers, RFC 7871,
+ * section 7.3.1, applies:
+ *
+ * - a lookup for a client subnet ('ecs') takes none of them;
+ * - a lookup for a query that asked for an answer for no subnet
+ *   ('noaddress') takes each of them;
+ * - a lookup for a query without the client subnet option takes the
+ *   answers to such queries only.
+ */
+static bool
+header_fits(dns_slabheader_t *header, const dns_ecs_t *ecs, bool noaddress) {
+	uint16_t attributes;
+
+	if (header == NULL) {
+		return true;
+	}
+
+	attributes = atomic_load_acquire(&header->attributes);
+	if ((attributes &
+	     (DNS_SLABHEADERATTR_NEGATIVE | DNS_SLABHEADERATTR_ANYSUBNET)) != 0)
+	{
+		return true;
+	}
+
+	if (ecs != NULL) {
+		return false;
+	}
+
+	return noaddress || (attributes & DNS_SLABHEADERATTR_NOADDRESS) == 0;
+}
+
+/*
+ * A negative answer that is more trusted than an answer for a client
+ * subnet wins over it in a lookup, as it blocks it in add_subnet().
+ */
+static bool
+negative_wins(dns_slabheader_t *negative, dns_slabheader_t *header,
+	      isc_stdtime_t now) {
+	return negative != NULL && NEGATIVE(negative) &&
+	       ACTIVE(negative, now) &&
+	       (negative->typepair == dns_typepair_any ||
+		negative->typepair == header->typepair) &&
+	       header_trust(header) < header_trust(negative);
+}
+
+/*
+ * Tell the caller the scope of the answer that it got: 0 if the answer
+ * is valid for all client subnets, 0xff if there is no answer.
+ */
+static void
+set_scope(dns_clientinfo_t *clientinfo, isc_result_t result, uint8_t scope) {
+	if (clientinfo == NULL || clientinfo->ecs.source == 0) {
+		return;
+	}
+
+	if (result != ISC_R_SUCCESS && result != DNS_R_CNAME &&
+	    result != DNS_R_NCACHENXDOMAIN && result != DNS_R_NCACHENXRRSET)
+	{
+		scope = 0xff;
+	}
+
+	clientinfo->ecs.scope = scope;
+}
+
+typedef struct subnet_match {
+	qpc_search_t *search;
+	dns_typepair_t typepair;
+	bool anytrust;
+	answer_rank_t rank;
+	dns_slabheader_t *found;
+	dns_slabheader_t *foundsig;
+} subnet_match_t;
+
+/*
+ * The address prefix tree calls this for each answer on the path to the
+ * client subnet, the shortest prefix first, and takes the last one that
+ * matches.  A longer prefix wins, but a stale answer does not win over
+ * a fresh one.
+ */
+static bool
+subnet_match(void **data, void *arg) {
+	subnet_match_t *match = arg;
+	dns_slabheader_t *header = NULL, *sigheader = NULL;
+	dns_slabheader_t *found = NULL, *foundsig = NULL;
+	answer_rank_t rank = ANSWER_OK;
+
+	store_headers(*data, &header, &sigheader, match->search);
+
+	if (!related_headers(header, sigheader, match->typepair, &found,
+			     &foundsig))
+	{
+		return false;
+	}
+
+	if (!match->anytrust && missing_answer(found, match->search->options)) {
+		return false;
+	}
+
+	if (STALE(found)) {
+		rank = ANSWER_STALE;
+	}
+	if (rank < match->rank) {
+		return false;
+	}
+
+	match->rank = rank;
+	match->found = found;
+	match->foundsig = foundsig;
+
+	return true;
+}
+
+/*
+ * Search the answers that are valid for one client subnet only for the
+ * one that fits the subnet best.
+ */
+static bool
+subnet_find(qpcnode_t *node, qpc_search_t *search, const dns_ecs_t *ecs,
+	    dns_typepair_t typepair, bool anytrust, dns_slabheader_t **foundp,
+	    dns_slabheader_t **foundsigp, uint8_t *prefixlenp,
+	    uint8_t *scopep) {
+	qpc_ecstree_t *tree = ecstree_find(node, typepair);
+	dns_iptree_node_t *ipnode = NULL;
+	void *data = NULL;
+	isc_result_t result;
+	subnet_match_t match = {
+		.search = search,
+		.typepair = typepair,
+		.anytrust = anytrust,
+		.rank = ANSWER_MISSING,
+	};
+
+	if (tree == NULL) {
+		return false;
+	}
+
+	result = dns_iptree_search(&tree->root, NULL, &ecs->addr, ecs->source,
+				   0, false, subnet_match, &match, &ipnode);
+	if (result != ISC_R_SUCCESS && result != DNS_R_PARTIALMATCH) {
+		return false;
+	}
+
+	dns_iptree_get_data(ipnode, &data, prefixlenp, scopep);
+
+	*foundp = match.found;
+	*foundsigp = match.foundsig;
+
+	return true;
+}
+
+/*
+ * Tell whether the header list of the node has a negative answer that is
+ * more trusted than 'header', an answer for a client subnet.  Such an
+ * answer does not get past add_subnet(); this is the same rule for one
+ * that was in the cache first.
+ */
+static bool
+subnet_blocked(qpcnode_t *node, dns_slabheader_t *header, isc_stdtime_t now) {
+	DNS_SLABHEADER_FOREACH(negative, &node->headers) {
+		if (negative_wins(negative, header, now)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * The second part of a lookup for a client subnet: an answer for the
+ * subnet replaces the one from the header list of the node, unless it
+ * is stale and the other one is not, or the other one is a negative
+ * answer that is more trusted.  A CNAME for the subnet is no candidate
+ * when a negative answer for CNAME is more trusted.
+ */
+static void
+find_subnet(qpcnode_t *node, qpc_search_t *search, const dns_ecs_t *ecs,
+	    dns_rdatatype_t type, bool cname_ok, dns_slabheader_t **foundp,
+	    dns_slabheader_t **foundsigp, uint8_t *scopep) {
+	dns_slabheader_t *header = NULL, *sigheader = NULL;
+	dns_slabheader_t *cname = NULL, *cnamesig = NULL;
+	uint8_t prefixlen = 0, cnameprefixlen = 0;
+	uint8_t scope = 0, cnamescope = 0;
+	unsigned int options = search->options;
+
+	(void)subnet_find(node, search, ecs, DNS_TYPEPAIR(type), false, &header,
+			  &sigheader, &prefixlen, &scope);
+
+	if (cname_ok && type != dns_rdatatype_cname &&
+	    subnet_find(node, search, ecs, DNS_TYPEPAIR(dns_rdatatype_cname),
+			false, &cname, &cnamesig, &cnameprefixlen,
+			&cnamescope) &&
+	    !subnet_blocked(node, cname, search->now))
+	{
+		answer_rank_t rank = answer_rank(header, options);
+		answer_rank_t cnamerank = answer_rank(cname, options);
+
+		/* At equal rank and prefix, prefer the requested type. */
+		if (cnamerank > rank ||
+		    (cnamerank == rank && cnameprefixlen > prefixlen))
+		{
+			header = cname;
+			sigheader = cnamesig;
+			scope = cnamescope;
+		}
+	}
+
+	if (header != NULL && !negative_wins(*foundp, header, search->now) &&
+	    answer_rank(header, options) >= answer_rank(*foundp, options))
+	{
+		*foundp = header;
+		*foundsigp = sigheader;
+		*scopep = scope;
+	}
+}
+
 static void
 qpc_search_init(qpc_search_t *search, qpcache_t *db, unsigned int options,
 		isc_stdtime_t now) {
@@ -1393,11 +1859,13 @@ qpcache_find(dns_db_t *db, const dns_name_t *name, dns_dbversion_t *version,
 	     dns_rdatatype_t type, unsigned int options, isc_stdtime_t __now,
 	     dns_name_t *foundname,
 	     dns_clientinfomethods_t *methods ISC_ATTR_UNUSED,
-	     dns_clientinfo_t *clientinfo ISC_ATTR_UNUSED,
-	     dns_rdataset_t *rdataset,
+	     dns_clientinfo_t *clientinfo, dns_rdataset_t *rdataset,
 	     dns_rdataset_t *sigrdataset DNS__DB_FLARG) {
 	qpcnode_t *node = NULL;
 	isc_result_t result;
+	const dns_ecs_t *ecs = client_subnet(clientinfo);
+	bool noaddress = client_noaddress(clientinfo);
+	uint8_t scope = 0;
 	bool cname_ok = true;
 	bool found_noqname = false;
 	bool all_negative = true;
@@ -1418,6 +1886,7 @@ qpcache_find(dns_db_t *db, const dns_name_t *name, dns_dbversion_t *version,
 	if (type == dns_rdatatype_none ||
 	    (dns_rdatatype_ismeta(type) && type != dns_rdatatype_any))
 	{
+		set_scope(clientinfo, ISC_R_NOTFOUND, scope);
 		return ISC_R_NOTFOUND;
 	}
 
@@ -1551,6 +2020,19 @@ qpcache_find(dns_db_t *db, const dns_name_t *name, dns_dbversion_t *version,
 			all_negative = false;
 		}
 
+		/*
+		 * An answer that is not for this lookup can still be the
+		 * NSEC that proves a negative answer.
+		 */
+		if (!(header_fits(header, ecs, noaddress) &&
+		      header_fits(sigheader, ecs, noaddress)))
+		{
+			(void)related_headers(header, sigheader,
+					      DNS_TYPEPAIR(dns_rdatatype_nsec),
+					      &nsecheader, &nsecsig);
+			continue;
+		}
+
 		if (related_headers(header, sigheader, typepair, &found,
 				    &foundsig))
 		{
@@ -1594,6 +2076,17 @@ qpcache_find(dns_db_t *db, const dns_name_t *name, dns_dbversion_t *version,
 	if (cname != NULL && better_answer(cname, found, options)) {
 		found = cname;
 		foundsig = cnamesig;
+	}
+
+	if (node->ecstrees != NULL) {
+		/* The name has answers for client subnets, so it exists. */
+		empty_node = false;
+		all_negative = false;
+
+		if (ecs != NULL) {
+			find_subnet(node, &search, ecs, type, cname_ok, &found,
+				    &foundsig, &scope);
+		}
 	}
 
 	if (empty_node) {
@@ -1699,17 +2192,24 @@ tree_exit:
 
 	qpc_search_deinit(&search DNS__DB_FLARG_PASS);
 
+	set_scope(clientinfo, result, scope);
+
 	update_cachestats(search.qpdb, result);
 	return result;
 }
 
 static isc_result_t
-qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
-		     dns_rdatatype_t type, dns_rdatatype_t covers,
-		     isc_stdtime_t __now, dns_rdataset_t *rdataset,
-		     dns_rdataset_t *sigrdataset DNS__DB_FLARG) {
+qpcache_findrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			dns_dbversion_t *version, dns_rdatatype_t type,
+			dns_rdatatype_t covers, isc_stdtime_t __now,
+			dns_clientinfomethods_t *methods ISC_ATTR_UNUSED,
+			dns_clientinfo_t *clientinfo, dns_rdataset_t *rdataset,
+			dns_rdataset_t *sigrdataset DNS__DB_FLARG) {
 	qpcache_t *qpdb = (qpcache_t *)db;
 	qpcnode_t *qpnode = (qpcnode_t *)node;
+	const dns_ecs_t *ecs = client_subnet(clientinfo);
+	bool noaddress = client_noaddress(clientinfo);
+	uint8_t scope = 0;
 	dns_slabheader_t *found = NULL, *foundsig = NULL;
 	dns_typepair_t typepair = DNS_TYPEPAIR_VALUE(type, covers);
 	dns_typepair_t sigpair = !dns_rdatatype_issig(type)
@@ -1734,6 +2234,7 @@ qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	 * but can't be looked up using this function.
 	 */
 	if (type == dns_rdatatype_none || dns_rdatatype_ismeta(type)) {
+		set_scope(clientinfo, ISC_R_NOTFOUND, scope);
 		return ISC_R_NOTFOUND;
 	}
 
@@ -1756,6 +2257,27 @@ qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 		break;
 	}
 
+	if (!(header_fits(found, ecs, noaddress) &&
+	      header_fits(foundsig, ecs, noaddress)))
+	{
+		found = NULL;
+		foundsig = NULL;
+	}
+
+	if (ecs != NULL) {
+		dns_slabheader_t *header = NULL, *sigheader = NULL;
+		uint8_t prefixlen = 0, subnetscope = 0;
+
+		if (subnet_find(qpnode, &search, ecs, typepair, true, &header,
+				&sigheader, &prefixlen, &subnetscope) &&
+		    !negative_wins(found, header, search.now))
+		{
+			found = header;
+			foundsig = sigheader;
+			scope = subnetscope;
+		}
+	}
+
 	if (found != NULL) {
 		bindrdatasets(qpdb, qpnode, found, foundsig, search.now,
 			      nlocktype, isc_rwlocktype_none, rdataset,
@@ -1765,6 +2287,7 @@ qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	NODE_UNLOCK(nlock, &nlocktype);
 
 	if (found == NULL) {
+		set_scope(clientinfo, ISC_R_NOTFOUND, scope);
 		return ISC_R_NOTFOUND;
 	}
 
@@ -1779,9 +2302,21 @@ qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 		}
 	}
 
+	set_scope(clientinfo, result, scope);
+
 	update_cachestats(qpdb, result);
 
 	return result;
+}
+
+static isc_result_t
+qpcache_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		     dns_rdatatype_t type, dns_rdatatype_t covers,
+		     isc_stdtime_t now, dns_rdataset_t *rdataset,
+		     dns_rdataset_t *sigrdataset DNS__DB_FLARG) {
+	return qpcache_findrdatasetext(db, node, version, type, covers, now,
+				       NULL, NULL, rdataset,
+				       sigrdataset DNS__DB_FLARG_PASS);
 }
 
 static isc_result_t
@@ -2084,6 +2619,30 @@ iterator_active(qpcache_t *qpdb, qpc_rditer_t *iterator,
 	return true;
 }
 
+static void
+rditer_add(qpc_rditer_t *iterator, dns_slabheader_t *header,
+	   const dns_ecs_t *ecs, isc_rwlocktype_t nlocktype DNS__DB_FLARG) {
+	qpcache_t *qpdb = (qpcache_t *)iterator->common.db;
+	qpcnode_t *qpnode = (qpcnode_t *)iterator->common.node;
+	qpc_rditem_t *item = NULL;
+
+	if (!EXPIREDOK(iterator) && !iterator_active(qpdb, iterator, header)) {
+		return;
+	}
+
+	item = isc_mem_get(qpnode->mctx, sizeof(*item));
+	*item = (qpc_rditem_t){
+		.ecs = *ecs,
+		.link = ISC_LINK_INITIALIZER,
+	};
+	dns_rdataset_init(&item->rdataset);
+
+	bindrdataset(qpdb, qpnode, header, iterator->common.now, nlocktype,
+		     isc_rwlocktype_none, &item->rdataset DNS__DB_FLARG_PASS);
+
+	ISC_LIST_APPEND(iterator->rdatasets, item, link);
+}
+
 static isc_result_t
 qpcache_allrdatasets(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 		     unsigned int options, isc_stdtime_t __now,
@@ -2114,18 +2673,48 @@ qpcache_allrdatasets(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	NODE_RDLOCK(nlock, &nlocktype);
 
 	DNS_SLABHEADER_FOREACH(header, &qpnode->headers) {
-		if (EXPIREDOK(iterator) ||
-		    iterator_active(qpdb, iterator, header))
+		dns_ecs_t ecs;
+
+		/*
+		 * No subnet.  Scope 0 marks an answer that the server
+		 * gave for all client subnets.
+		 */
+		dns_ecs_init(&ecs);
+		if (ANYSUBNET(header)) {
+			ecs.scope = 0;
+		}
+
+		rditer_add(iterator, header, &ecs,
+			   nlocktype DNS__DB_FLARG_PASS);
+	}
+
+	if ((options & DNS_DB_ECSOK) != 0) {
+		for (qpc_ecstree_t *tree = qpnode->ecstrees; tree != NULL;
+		     tree = tree->next)
 		{
-			dns_rdataset_t *rdataset =
-				isc_mem_get(qpnode->mctx, sizeof(*rdataset));
-			dns_rdataset_init(rdataset);
+			dns_iptree_iter_t *ipiter = NULL;
 
-			bindrdataset(qpdb, qpnode, header, iterator->common.now,
-				     nlocktype, isc_rwlocktype_none,
-				     rdataset DNS__DB_FLARG_PASS);
+			dns_iptree_iter_create(qpnode->mctx, tree->root,
+					       &ipiter);
+			for (;;) {
+				dns_slabheader_t *top = NULL;
+				dns_ecs_t ecs;
 
-			ISC_LIST_APPEND(iterator->rdatasets, rdataset, link);
+				if (dns_iptree_iter_next(ipiter, (void **)&top,
+							 &ecs) != ISC_R_SUCCESS)
+				{
+					break;
+				}
+
+				rditer_add(iterator, top, &ecs,
+					   nlocktype DNS__DB_FLARG_PASS);
+				if (top->related != NULL) {
+					rditer_add(
+						iterator, top->related, &ecs,
+						nlocktype DNS__DB_FLARG_PASS);
+				}
+			}
+			dns_iptree_iter_destroy(&ipiter);
 		}
 	}
 
@@ -2364,7 +2953,7 @@ add(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
 	dns_slabheader_t *prioheader = NULL, *evictheader = NULL;
 	dns_slabheader_t *oldheader = NULL, *related = NULL;
 	dns_trust_t trust;
-	uint32_t ntypes = 0;
+	uint32_t ntypes = subnet_ntypes(qpnode);
 	dns_rdatatype_t rdtype = DNS_TYPEPAIR_TYPE(newheader->typepair);
 	dns_rdatatype_t covers = DNS_TYPEPAIR_COVERS(newheader->typepair);
 	qpc_search_t search = (qpc_search_t){
@@ -2554,6 +3143,9 @@ add(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
 				header_delete(qpnode, evictheader->related);
 			}
 			header_delete(qpnode, evictheader);
+		} else if (qpnode->ecstrees != NULL) {
+			/* Only the answers for client subnets can go. */
+			ecstree_evict(qpnode);
 		}
 	}
 
@@ -2570,6 +3162,181 @@ add(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
 	{
 		header_delete(qpnode, related);
 	}
+
+	return ISC_R_SUCCESS;
+}
+
+/*
+ * Make room at a node for a new address prefix tree.  The headers in the
+ * list give way to it, the last one first, as they do to a new header in
+ * add().  Then the other trees give way.
+ */
+static void
+subnet_makeroom(qpcache_t *qpdb, qpcnode_t *qpnode) {
+	uint32_t ntypes = subnet_ntypes(qpnode) + 2;
+
+	if (qpdb->maxtypepername == 0) {
+		return;
+	}
+
+	DNS_SLABHEADER_FOREACH(header, &qpnode->headers) { ntypes++; }
+
+	while (ntypes > qpdb->maxtypepername &&
+	       !cds_list_empty(&qpnode->headers))
+	{
+		dns_slabheader_t *last = cds_list_entry(
+			qpnode->headers.prev, dns_slabheader_t, headers_link);
+
+		if (last->related != NULL) {
+			header_delete(qpnode, last->related);
+			ntypes--;
+		}
+		header_delete(qpnode, last);
+		ntypes--;
+	}
+
+	while (ntypes > qpdb->maxtypepername && qpnode->ecstrees != NULL) {
+		ecstree_evict(qpnode);
+		ntypes -= 2;
+	}
+}
+
+/*
+ * Add an answer that is valid for one client subnet only.  It goes into
+ * the address prefix tree of its type, beside the answers in the header
+ * list of the node.
+ */
+static isc_result_t
+add_subnet(qpcache_t *qpdb, qpcnode_t *qpnode, dns_slabheader_t *newheader,
+	   const dns_ecs_t *ecs, unsigned int options,
+	   dns_rdataset_t *addedrdataset, isc_stdtime_t now,
+	   isc_rwlocktype_t nlocktype,
+	   isc_rwlocktype_t tlocktype DNS__DB_FLARG) {
+	REQUIRE(!NEGATIVE(newheader));
+
+	dns_rdatatype_t rdtype = DNS_TYPEPAIR_TYPE(newheader->typepair);
+	dns_rdatatype_t covers = DNS_TYPEPAIR_COVERS(newheader->typepair);
+	REQUIRE(rdtype != dns_rdatatype_none && rdtype != dns_rdatatype_any);
+	if (dns_rdatatype_issig(rdtype)) {
+		REQUIRE(covers != dns_rdatatype_none &&
+			!dns_rdatatype_issig(covers));
+	} else {
+		REQUIRE(covers == dns_rdatatype_none);
+	}
+
+	dns_typepair_t basepair = subnet_basepair(newheader->typepair);
+	dns_slabheader_t *oldheader = NULL, *related = NULL;
+	dns_slabheader_t **datap = NULL;
+	dns_iptree_node_t *ipnode = NULL;
+	qpc_ecstree_t *tree = NULL;
+	dns_trust_t trust;
+	isc_result_t result;
+
+	if ((options & DNS_DBADD_FORCE) != 0) {
+		trust = dns_trust_ultimate;
+	} else {
+		trust = newheader->trust;
+	}
+
+	/*
+	 * A negative answer that is more trusted than the new data blocks
+	 * it, as in add().  A negative answer that is not stays: it is
+	 * still the answer for the other subnets.
+	 */
+	DNS_SLABHEADER_FOREACH(header, &qpnode->headers) {
+		if (!NEGATIVE(header) || !ACTIVE(header, now) ||
+		    trust >= header_trust(header))
+		{
+			continue;
+		}
+
+		if (header->typepair == dns_typepair_any ||
+		    header->typepair == newheader->typepair ||
+		    (rdtype == dns_rdatatype_rrsig &&
+		     DNS_TYPEPAIR_TYPE(header->typepair) == covers))
+		{
+			qpcache_hit(qpdb, header);
+			bindrdataset(qpdb, qpnode, header, now, nlocktype,
+				     tlocktype,
+				     addedrdataset DNS__DB_FLARG_PASS);
+			return DNS_R_UNCHANGED;
+		}
+	}
+
+	tree = ecstree_find(qpnode, basepair);
+	if (tree == NULL) {
+		subnet_makeroom(qpdb, qpnode);
+
+		tree = isc_mem_get(qpnode->mctx, sizeof(*tree));
+		*tree = (qpc_ecstree_t){
+			.next = qpnode->ecstrees,
+			.typepair = basepair,
+		};
+		qpnode->ecstrees = tree;
+	}
+
+	/*
+	 * Nothing can stop the add after this point, except the answer
+	 * that is already there for the same prefix.
+	 */
+	result = dns_iptree_search(&tree->root, qpnode->mctx, &ecs->addr,
+				   ecs->source, ecs->scope, true, NULL, NULL,
+				   &ipnode);
+	INSIST(result == ISC_R_SUCCESS || result == ISC_R_EXISTS);
+
+	dns_iptree_get_data(ipnode, (void **)&datap, NULL, NULL);
+
+	if (result == ISC_R_EXISTS) {
+		dns_slabheader_t *top = *datap;
+
+		if (top->typepair == newheader->typepair) {
+			oldheader = top;
+			related = top->related;
+		} else {
+			oldheader = top->related;
+			related = top;
+		}
+	}
+
+	if (oldheader != NULL) {
+		INSIST(oldheader->typepair == newheader->typepair);
+
+		RETERR(check_replace(qpdb, qpnode, oldheader, newheader, trust,
+				     options, addedrdataset, now, nlocktype,
+				     tlocktype DNS__DB_FLARG_PASS));
+	}
+
+	/*
+	 * The new header takes the tree node first, so that the node
+	 * stays when the headers that it replaces go.
+	 */
+	*datap = newheader;
+	newheader->ecsnode = ipnode;
+	newheader->ecstree = tree;
+	dns_iptree_set_scope(ipnode, ecs->scope);
+
+	if (oldheader != NULL) {
+		header_delete(qpnode, oldheader);
+	}
+
+	if (related != NULL && !ACTIVE(related, now)) {
+		header_delete(qpnode, related);
+		related = NULL;
+	}
+
+	if (related != NULL) {
+		INSIST(related->related == NULL);
+		/* protect the related from LRU eviction */
+		qpcache_hit(qpdb, related);
+		related->related = dns_slabheader_ref(newheader);
+		newheader->related = dns_slabheader_ref(related);
+	}
+
+	bindrdataset(qpdb, qpnode, newheader, now, nlocktype, tlocktype,
+		     addedrdataset DNS__DB_FLARG_PASS);
+
+	qpcache_miss(qpdb, newheader, &nlocktype,
+		     &tlocktype DNS__DB_FLARG_PASS);
 
 	return ISC_R_SUCCESS;
 }
@@ -2617,12 +3384,15 @@ cleanup:
 }
 
 static isc_result_t
-qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
-		    isc_stdtime_t __now, dns_rdataset_t *rdataset,
-		    unsigned int options,
-		    dns_rdataset_t *addedrdataset DNS__DB_FLARG) {
+qpcache_addrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+		       dns_dbversion_t *version, isc_stdtime_t __now,
+		       dns_rdataset_t *rdataset, unsigned int options,
+		       dns_clientinfomethods_t *methods ISC_ATTR_UNUSED,
+		       dns_clientinfo_t *clientinfo,
+		       dns_rdataset_t *addedrdataset DNS__DB_FLARG) {
 	qpcache_t *qpdb = (qpcache_t *)db;
 	qpcnode_t *qpnode = (qpcnode_t *)node;
+	const dns_ecs_t *ecs = NULL;
 	isc_region_t region;
 	dns_slabheader_t *newheader = NULL;
 	isc_result_t result;
@@ -2649,6 +3419,27 @@ qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	       rdataset->attributes.negative)))
 	{
 		return ISC_R_NOTIMPLEMENTED;
+	}
+
+	/*
+	 * A negative answer is valid for all client subnets.
+	 */
+	if (clientinfo != NULL && clientinfo->ecs.source != 0 &&
+	    !rdataset->attributes.negative)
+	{
+		uint8_t maxscope = 128;
+
+		ecs = client_subnet(clientinfo);
+		if (ecs == NULL) {
+			return ISC_R_RANGE;
+		}
+
+		if (ecs->addr.family == AF_INET) {
+			maxscope = 32;
+		}
+		if (ecs->scope != 0xff && ecs->scope > maxscope) {
+			return ISC_R_RANGE;
+		}
 	}
 
 	result = dns_rdataslab_fromrdataset(rdataset, qpnode->mctx, &region,
@@ -2688,6 +3479,27 @@ qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	}
 	if (rdataset->attributes.optout) {
 		DNS_SLABHEADER_SETATTR(newheader, DNS_SLABHEADERATTR_OPTOUT);
+	}
+	if (ecs != NULL && (ecs->scope == 0 || ecs->scope == 0xff)) {
+		/*
+		 * The server gave this answer for all client subnets, or
+		 * it does not know about client subnets at all.
+		 */
+		DNS_SLABHEADER_SETATTR(newheader, DNS_SLABHEADERATTR_ANYSUBNET);
+		ecs = NULL;
+	} else if (ecs != NULL) {
+		DNS_SLABHEADER_SETATTR(newheader, DNS_SLABHEADERATTR_SUBNET);
+		newheader->ecsnode = NULL;
+		newheader->ecstree = NULL;
+	} else if (client_noaddress(clientinfo) &&
+		   !rdataset->attributes.negative)
+	{
+		/*
+		 * The answer to a query that asked for an answer for no
+		 * client subnet is for such queries only (RFC 7871,
+		 * section 7.3.1).
+		 */
+		DNS_SLABHEADER_SETATTR(newheader, DNS_SLABHEADERATTR_NOADDRESS);
 	}
 	if (rdataset->attributes.noqname) {
 		CHECK(addnoqname(newheader->mctx, newheader, qpdb->maxrrperset,
@@ -2733,8 +3545,14 @@ qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 		qpnode->havensec = true;
 	}
 
-	result = add(qpdb, qpnode, newheader, options, addedrdataset, now,
-		     nlocktype, tlocktype DNS__DB_FLARG_PASS);
+	if (ecs != NULL) {
+		result = add_subnet(qpdb, qpnode, newheader, ecs, options,
+				    addedrdataset, now, nlocktype,
+				    tlocktype DNS__DB_FLARG_PASS);
+	} else {
+		result = add(qpdb, qpnode, newheader, options, addedrdataset,
+			     now, nlocktype, tlocktype DNS__DB_FLARG_PASS);
+	}
 
 	if (result == ISC_R_SUCCESS) {
 		DNS_SLABHEADER_SETATTR(newheader, DNS_SLABHEADERATTR_STATCOUNT);
@@ -2748,6 +3566,10 @@ qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 
 	if (result == ISC_R_EXISTS) {
 		result = ISC_R_SUCCESS;
+	} else if (result == DNS_R_TOOMANYRECORDS) {
+		dns__db_logtoomanyrecords((dns_db_t *)qpdb, &qpnode->name,
+					  rdataset->type, "adding",
+					  qpdb->maxtypepername);
 	}
 
 	if (tlocktype != isc_rwlocktype_none) {
@@ -2763,11 +3585,62 @@ cleanup:
 }
 
 static isc_result_t
-qpcache_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
-		       dns_dbversion_t *version, dns_rdatatype_t type,
-		       dns_rdatatype_t covers DNS__DB_FLARG) {
+qpcache_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		    isc_stdtime_t now, dns_rdataset_t *rdataset,
+		    unsigned int options,
+		    dns_rdataset_t *addedrdataset DNS__DB_FLARG) {
+	return qpcache_addrdatasetext(db, node, version, now, rdataset, options,
+				      NULL, NULL,
+				      addedrdataset DNS__DB_FLARG_PASS);
+}
+
+/*
+ * Delete the answer for one client subnet from the tree node that
+ * add_subnet() writes to for the same subnet.
+ */
+static bool
+subnet_delete(qpcnode_t *node, const dns_ecs_t *ecs, dns_typepair_t typepair) {
+	qpc_ecstree_t *tree = ecstree_find(node, typepair);
+	dns_iptree_node_t *ipnode = NULL;
+	dns_slabheader_t **datap = NULL;
+	dns_slabheader_t *header = NULL;
+	isc_result_t result;
+
+	if (tree == NULL) {
+		return false;
+	}
+
+	result = dns_iptree_search(&tree->root, NULL, &ecs->addr,
+				   ISC_MIN(ecs->source, ecs->scope), 0, false,
+				   NULL, NULL, &ipnode);
+	if (result != ISC_R_SUCCESS) {
+		return false;
+	}
+
+	dns_iptree_get_data(ipnode, (void **)&datap, NULL, NULL);
+
+	header = *datap;
+	if (header != NULL && header->typepair != typepair) {
+		header = header->related;
+	}
+	if (header == NULL) {
+		return false;
+	}
+
+	header_delete(node, header);
+
+	return true;
+}
+
+static isc_result_t
+qpcache_deleterdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			  dns_dbversion_t *version, dns_rdatatype_t type,
+			  dns_rdatatype_t covers,
+			  dns_clientinfomethods_t *methods ISC_ATTR_UNUSED,
+			  dns_clientinfo_t *clientinfo DNS__DB_FLARG) {
 	qpcache_t *qpdb = (qpcache_t *)db;
 	qpcnode_t *qpnode = (qpcnode_t *)node;
+	const dns_ecs_t *ecs = client_subnet(clientinfo);
 	isc_result_t result = DNS_R_UNCHANGED;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 	isc_rwlock_t *nlock = NULL;
@@ -2791,6 +3664,13 @@ qpcache_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
 
 	nlock = &qpdb->buckets[qpnode->locknum].lock;
 	NODE_WRLOCK(nlock, &nlocktype);
+	if (ecs != NULL && ecs->scope != 0 && ecs->scope != 0xff) {
+		if (subnet_delete(qpnode, ecs, typepair)) {
+			result = ISC_R_SUCCESS;
+		}
+		goto unlock;
+	}
+
 	DNS_SLABHEADER_FOREACH(header, &qpnode->headers) {
 		if (header->typepair == typepair) {
 			header_delete(qpnode, header);
@@ -2798,9 +3678,39 @@ qpcache_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
 			break;
 		}
 	}
+
+unlock:
 	NODE_UNLOCK(nlock, &nlocktype);
 
 	return result;
+}
+
+static isc_result_t
+qpcache_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
+		       dns_dbversion_t *version, dns_rdatatype_t type,
+		       dns_rdatatype_t covers DNS__DB_FLARG) {
+	return qpcache_deleterdatasetext(db, node, version, type, covers, NULL,
+					 NULL DNS__DB_FLARG_PASS);
+}
+
+static isc_result_t
+qpcache_flushnode(dns_db_t *db, dns_dbnode_t *node) {
+	qpcache_t *qpdb = (qpcache_t *)db;
+	qpcnode_t *qpnode = (qpcnode_t *)node;
+	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
+	isc_rwlock_t *nlock = NULL;
+
+	REQUIRE(VALID_QPDB(qpdb));
+
+	nlock = &qpdb->buckets[qpnode->locknum].lock;
+	NODE_WRLOCK(nlock, &nlocktype);
+	DNS_SLABHEADER_FOREACH(header, &qpnode->headers) {
+		header_delete(qpnode, header);
+	}
+	ecstrees_destroy(qpnode);
+	NODE_UNLOCK(nlock, &nlocktype);
+
+	return ISC_R_SUCCESS;
 }
 
 static unsigned int
@@ -2895,10 +3805,9 @@ rdatasetiter_destroy(dns_rdatasetiter_t **iteratorp DNS__DB_FLARG) {
 
 	iterator = (qpc_rditer_t *)(*iteratorp);
 
-	ISC_LIST_FOREACH(iterator->rdatasets, rdataset, link) {
-		dns_rdataset_disassociate(rdataset);
-		isc_mem_put(iterator->common.db->mctx, rdataset,
-			    sizeof(*rdataset));
+	ISC_LIST_FOREACH(iterator->rdatasets, item, link) {
+		dns_rdataset_disassociate(&item->rdataset);
+		isc_mem_put(iterator->common.db->mctx, item, sizeof(*item));
 	}
 
 	dns__db_detachnode(&iterator->common.node DNS__DB_FLARG_PASS);
@@ -2944,7 +3853,18 @@ rdatasetiter_current(dns_rdatasetiter_t *it,
 
 	REQUIRE(iterator->current != NULL);
 
-	dns_rdataset_clone(iterator->current, rdataset);
+	dns_rdataset_clone(&iterator->current->rdataset, rdataset);
+}
+
+static void
+rdatasetiter_current_ecs(dns_rdatasetiter_t *it, dns_rdataset_t *rdataset,
+			 dns_ecs_t *ecs DNS__DB_FLARG) {
+	qpc_rditer_t *iterator = (qpc_rditer_t *)it;
+
+	REQUIRE(iterator->current != NULL);
+
+	dns_rdataset_clone(&iterator->current->rdataset, rdataset);
+	*ecs = iterator->current->ecs;
 }
 
 /*
@@ -3266,9 +4186,13 @@ static dns_dbmethods_t qpdb_cachemethods = {
 	.find = qpcache_find,
 	.createiterator = qpcache_createiterator,
 	.findrdataset = qpcache_findrdataset,
+	.findrdatasetext = qpcache_findrdatasetext,
 	.allrdatasets = qpcache_allrdatasets,
 	.addrdataset = qpcache_addrdataset,
+	.addrdatasetext = qpcache_addrdatasetext,
 	.deleterdataset = qpcache_deleterdataset,
+	.deleterdatasetext = qpcache_deleterdatasetext,
+	.flushnode = qpcache_flushnode,
 	.nodecount = nodecount,
 	.getrrsetstats = getrrsetstats,
 	.setcachestats = setcachestats,
@@ -3288,6 +4212,7 @@ qpcnode_destroy(qpcnode_t *qpnode) {
 	{
 		header_delete(qpnode, header);
 	}
+	ecstrees_destroy(qpnode);
 
 	dns_name_free(&qpnode->name, qpnode->mctx);
 	isc_mem_putanddetach(&qpnode->mctx, qpnode, sizeof(qpcnode_t));
