@@ -806,7 +806,7 @@ for ns in 2 4 5 6; do
     check_status NXDOMAIN dig.out.ns${ns}.test$n && ret=1
   fi
   # either way the cache is only inspected, nothing is sent upstream
-  nextpart ns1/named.run | grep c.example/ >/dev/null && ret=1
+  nextpart ns1/named.run | grep "[(']c\.example/" >/dev/null && ret=1
   n=$((n + 1))
   if [ $ret != 0 ]; then echo_i "failed"; fi
   status=$((status + ret))
