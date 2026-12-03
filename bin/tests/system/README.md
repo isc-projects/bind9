@@ -338,6 +338,12 @@ responses), `isctest.zone` (zone and key setup), `isctest.kasp` (DNSSEC
 key state checks), `isctest.asyncserver` (mock servers) and `isctest.log`
 (logging and log watchers).
 
+A test module needs only `import isctest`: the package loads a submodule
+when it is first used, e.g. as `isctest.query.udp(...)`.  Don't add
+`import isctest.<submodule>` or an import of anything below it; pylint
+rejects both.  Importing names with
+`from isctest.<submodule> import ...` is fine.
+
 Pytest marks control test collection and setup:
 
 - `@pytest.mark.extra_artifacts([...])` declares the files (globs) the test is
