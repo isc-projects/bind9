@@ -16,9 +16,6 @@ import dns.rdatatype
 import pytest
 
 import isctest
-import isctest.mark
-import isctest.template
-import isctest.zone
 
 APEX_HASH = dns.dnssec.nsec3_hash("tld.test.", None, 0, 1)
 ATTACKER = f"{APEX_HASH.lower()}.tld.test."
