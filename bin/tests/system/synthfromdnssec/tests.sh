@@ -156,7 +156,7 @@ for ns in 2 4 5; do
   else
     grep "b.wild-cname.example.*3600.IN.CNAME" dig.out.ns${ns}.test$n >/dev/null || ret=1
   fi
-  grep "ns1.example.*.IN.A" dig.out.ns${ns}.test$n >/dev/null || ret=1
+  grep -w "ns1.example.*.IN.A" dig.out.ns${ns}.test$n >/dev/null || ret=1
   n=$((n + 1))
   if [ $ret != 0 ]; then echo_i "failed"; fi
   status=$((status + ret))
