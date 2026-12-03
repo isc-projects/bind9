@@ -1146,15 +1146,15 @@ echo_i "check dnssec-keygen flag options ($n)"
 ret=0
 zone=example
 key=$("$KEYGEN" -K signer -f ZSK -q -a $DEFAULT_ALGORITHM "$zone")
-grep -q 256 "signer/${key}.key" || ret=1
+grep -q "DNSKEY 256 " "signer/${key}.key" || ret=1
 key=$("$KEYGEN" -K signer -f KSK -q -a $DEFAULT_ALGORITHM "$zone")
-grep -q 257 "signer/${key}.key" || ret=1
+grep -q "DNSKEY 257 " "signer/${key}.key" || ret=1
 key=$("$KEYGEN" -K signer -f ADT -q -a $DEFAULT_ALGORITHM "$zone")
-grep -q 258 "signer/${key}.key" || ret=1
+grep -q "DNSKEY 258 " "signer/${key}.key" || ret=1
 key=$("$KEYGEN" -K signer -f ADT -f KSK -q -a $DEFAULT_ALGORITHM "$zone")
-grep -q 259 "signer/${key}.key" || ret=1
+grep -q "DNSKEY 259 " "signer/${key}.key" || ret=1
 key=$("$KEYGEN" -K signer -f KSK -f REVOKE -q -a $DEFAULT_ALGORITHM "$zone")
-grep -q 385 "signer/${key}.key" || ret=1
+grep -q "DNSKEY 385 " "signer/${key}.key" || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 
