@@ -69,6 +69,9 @@ typedef struct dns_rdatasetitermethods {
 	isc_result_t (*next)(dns_rdatasetiter_t *iterator DNS__DB_FLARG);
 	void (*current)(dns_rdatasetiter_t	*iterator,
 			dns_rdataset_t *rdataset DNS__DB_FLARG);
+	void (*current_ecs)(dns_rdatasetiter_t *iterator,
+			    dns_rdataset_t     *rdataset,
+			    dns_ecs_t *ecs	DNS__DB_FLARG);
 } dns_rdatasetitermethods_t;
 
 #define DNS_RDATASETITER_MAGIC	  ISC_MAGIC('D', 'N', 'S', 'i')
@@ -175,6 +178,28 @@ dns__rdatasetiter_current(dns_rdatasetiter_t	  *iterator,
  *\li	'iterator' is a valid iterator.
  *
  *\li	'rdataset' is a valid, disassociated rdataset.
+ *
+ *\li	The rdataset cursor of 'iterator' is at a valid location (i.e. the
+ *	result of last call to a cursor movement command was #ISC_R_SUCCESS).
+ */
+
+#define dns_rdatasetiter_current_ecs(iterator, rdataset, ecs) \
+	dns__rdatasetiter_current_ecs(iterator, rdataset, ecs DNS__DB_FILELINE)
+void
+dns__rdatasetiter_current_ecs(dns_rdatasetiter_t *iterator,
+			      dns_rdataset_t	 *rdataset,
+			      dns_ecs_t *ecs	  DNS__DB_FLARG);
+/*%<
+ * Return the current rdataset, and the address prefix that it is valid
+ * for in 'ecs'.  The source prefix length in 'ecs' is 0 when the rdataset
+ * is not bound to a client subnet.
+ *
+ * Requires:
+ *\li	'iterator' is a valid iterator.
+ *
+ *\li	'rdataset' is a valid, disassociated rdataset.
+ *
+ *\li	'ecs' is not NULL.
  *
  *\li	The rdataset cursor of 'iterator' is at a valid location (i.e. the
  *	result of last call to a cursor movement command was #ISC_R_SUCCESS).

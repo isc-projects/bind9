@@ -17,6 +17,7 @@
 
 #include <isc/util.h>
 
+#include <dns/ecs.h>
 #include <dns/rdataset.h>
 #include <dns/rdatasetiter.h>
 
@@ -58,4 +59,23 @@ dns__rdatasetiter_current(dns_rdatasetiter_t *iterator,
 	REQUIRE(!dns_rdataset_isassociated(rdataset));
 
 	iterator->methods->current(iterator, rdataset DNS__DB_FLARG_PASS);
+}
+
+void
+dns__rdatasetiter_current_ecs(dns_rdatasetiter_t *iterator,
+			      dns_rdataset_t *rdataset,
+			      dns_ecs_t *ecs DNS__DB_FLARG) {
+	REQUIRE(DNS_RDATASETITER_VALID(iterator));
+	REQUIRE(DNS_RDATASET_VALID(rdataset));
+	REQUIRE(!dns_rdataset_isassociated(rdataset));
+	REQUIRE(ecs != NULL);
+
+	if (iterator->methods->current_ecs != NULL) {
+		iterator->methods->current_ecs(iterator, rdataset,
+					       ecs DNS__DB_FLARG_PASS);
+	} else {
+		dns_ecs_init(ecs);
+		iterator->methods->current(iterator,
+					   rdataset DNS__DB_FLARG_PASS);
+	}
 }

@@ -172,6 +172,24 @@ typedef struct dns_db_methods {
 	void (*setmaxrrperset)(dns_db_t *db, uint32_t value);
 	void (*setmaxtypepername)(dns_db_t *db, uint32_t value);
 	isc_result_t (*getzoneversion)(dns_db_t *db, isc_buffer_t *b);
+	isc_result_t (*findrdatasetext)(
+		dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		dns_rdatatype_t type, dns_rdatatype_t covers, isc_stdtime_t now,
+		dns_clientinfomethods_t *methods, dns_clientinfo_t *clientinfo,
+		dns_rdataset_t		   *rdataset,
+		dns_rdataset_t *sigrdataset DNS__DB_FLARG);
+	isc_result_t (*addrdatasetext)(
+		dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		isc_stdtime_t now, dns_rdataset_t *rdataset,
+		unsigned int options, dns_clientinfomethods_t *methods,
+		dns_clientinfo_t	     *clientinfo,
+		dns_rdataset_t *addedrdataset DNS__DB_FLARG);
+	isc_result_t (*deleterdatasetext)(
+		dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		dns_rdatatype_t type, dns_rdatatype_t covers,
+		dns_clientinfomethods_t	    *methods,
+		dns_clientinfo_t *clientinfo DNS__DB_FLARG);
+	isc_result_t (*flushnode)(dns_db_t *db, dns_dbnode_t *node);
 } dns_dbmethods_t;
 
 typedef isc_result_t (*dns_dbcreatefunc_t)(isc_mem_t	    *mctx,
@@ -324,6 +342,7 @@ enum {
 
 #define DNS_DB_STALEOK	 0x01
 #define DNS_DB_EXPIREDOK 0x02
+#define DNS_DB_ECSOK	 0x04
 
 /*****
 ***** Methods
@@ -1065,6 +1084,24 @@ dns_db_transfernode(dns_db_t *db, dns_dbnode_t **sourcep,
  * \li	'*sourcep' is NULL.
  */
 
+isc_result_t
+dns_db_flushnode(dns_db_t *db, dns_dbnode_t *node);
+/*%<
+ * Remove all rdatasets at 'node', including the rdatasets that are valid
+ * for one client subnet only.
+ *
+ * Requires:
+ *
+ * \li	'db' is a valid cache database.
+ *
+ * \li	'node' is a valid node.
+ *
+ * Returns:
+ *
+ * \li	#ISC_R_SUCCESS
+ * \li	#ISC_R_NOTIMPLEMENTED
+ */
+
 void
 dns_db_printnode(dns_db_t *db, dns_dbnode_t *node, FILE *out);
 /*%<
@@ -1180,6 +1217,31 @@ dns__db_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
  *	implementation used.
  */
 
+#define dns_db_findrdatasetext(db, node, version, type, covers, now, methods,  \
+			       clientinfo, rdataset, sigrdataset)              \
+	dns__db_findrdatasetext(db, node, version, type, covers, now, methods, \
+				clientinfo, rdataset,                          \
+				sigrdataset DNS__DB_FILELINE)
+isc_result_t
+dns__db_findrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			dns_dbversion_t *version, dns_rdatatype_t type,
+			dns_rdatatype_t covers, isc_stdtime_t now,
+			dns_clientinfomethods_t *methods,
+			dns_clientinfo_t *clientinfo, dns_rdataset_t *rdataset,
+			dns_rdataset_t *sigrdataset DNS__DB_FLARG);
+/*%<
+ * Like dns_db_findrdataset(), but a cache database that keeps answers
+ * for client subnets searches for the rdataset that fits the client
+ * subnet in 'clientinfo'.  On return, the scope prefix length in
+ * 'clientinfo' is that of the rdataset found, or 0xff when nothing was
+ * found.  With the subnet of dns_ecs_setnoaddress() the search includes
+ * the rdatasets that were stored with that subnet; no other search
+ * finds them.
+ *
+ * A database that does not use the client information ignores 'methods'
+ * and 'clientinfo'.  Both may be NULL.
+ */
+
 #define dns_db_allrdatasets(db, node, version, options, now, iteratorp) \
 	dns__db_allrdatasets(db, node, version, options, now,           \
 			     iteratorp DNS__DB_FILELINE)
@@ -1200,6 +1262,8 @@ dns__db_allrdatasets(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
  *	'DNS_DB_STALEOK' return stale rdatasets as well as current rdatasets.
  *	'DNS_DB_EXPIREDOK' return expired rdatasets as well as current
  *	rdatasets.
+ *	'DNS_DB_ECSOK' return the rdatasets that are valid for one client
+ *	subnet only, too; dns_rdatasetiter_current_ecs() tells the subnet.
  *
  * \li	The 'now' field is ignored if 'db' is a zone database.  If 'db' is a
  *	cache database, an rdataset will not be found unless it expires after
@@ -1304,6 +1368,30 @@ dns__db_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
  *	implementation used.
  */
 
+#define dns_db_addrdatasetext(db, node, version, now, rdataset, options,  \
+			      methods, clientinfo, addedrdataset)         \
+	dns__db_addrdatasetext(db, node, version, now, rdataset, options, \
+			       methods, clientinfo,                       \
+			       addedrdataset DNS__DB_FILELINE)
+isc_result_t
+dns__db_addrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+		       dns_dbversion_t *version, isc_stdtime_t now,
+		       dns_rdataset_t *rdataset, unsigned int options,
+		       dns_clientinfomethods_t	    *methods,
+		       dns_clientinfo_t		    *clientinfo,
+		       dns_rdataset_t *addedrdataset DNS__DB_FLARG);
+/*%<
+ * Like dns_db_addrdataset(), but a cache database that keeps answers
+ * for client subnets stores 'rdataset' for the address prefix that the
+ * source and scope prefix lengths in 'clientinfo' give.  A scope prefix
+ * length of 0xff means that the response had no client subnet option.
+ * The subnet of dns_ecs_setnoaddress() stores 'rdataset' as the answer
+ * to a query that asked for an answer for no subnet.
+ *
+ * A database that does not use the client information ignores 'methods'
+ * and 'clientinfo'.  Both may be NULL.
+ */
+
 #define dns_db_subtractrdataset(db, node, version, rdataset, options,  \
 				newrdataset)                           \
 	dns__db_subtractrdataset(db, node, version, rdataset, options, \
@@ -1394,6 +1482,25 @@ dns__db_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
  *
  * \li	Other results are possible, depending upon the database
  *	implementation used.
+ */
+
+#define dns_db_deleterdatasetext(db, node, version, type, covers, methods,  \
+				 clientinfo)                                \
+	dns__db_deleterdatasetext(db, node, version, type, covers, methods, \
+				  clientinfo DNS__DB_FILELINE)
+isc_result_t
+dns__db_deleterdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			  dns_dbversion_t *version, dns_rdatatype_t type,
+			  dns_rdatatype_t	       covers,
+			  dns_clientinfomethods_t     *methods,
+			  dns_clientinfo_t *clientinfo DNS__DB_FLARG);
+/*%<
+ * Like dns_db_deleterdataset(), but a cache database that keeps answers
+ * for client subnets deletes the rdataset that dns_db_addrdatasetext()
+ * stores for the same 'clientinfo'.
+ *
+ * A database that does not use the client information ignores 'methods'
+ * and 'clientinfo'.  Both may be NULL.
  */
 
 isc_result_t
