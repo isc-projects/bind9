@@ -25,7 +25,6 @@ from digdelv.common import ARTIFACTS, check_ttl_range, parse_yaml
 from isctest.util import param
 
 import isctest
-import isctest.mark
 
 pytestmark = [
     pytest.mark.extra_artifacts(ARTIFACTS),

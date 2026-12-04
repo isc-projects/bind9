@@ -12,7 +12,6 @@
 import requests
 
 import isctest
-import isctest.mark
 
 pytestmark = [isctest.mark.live_internet_test]
 

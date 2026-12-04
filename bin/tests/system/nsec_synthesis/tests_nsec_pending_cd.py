@@ -21,7 +21,6 @@ from nsec_synthesis.common import (
 )
 
 import isctest
-import isctest.mark
 
 ATTACKER = f"attacker.{F004_ZONE}"
 POISON_NEXT = f"b.{F004_VICTIM}"

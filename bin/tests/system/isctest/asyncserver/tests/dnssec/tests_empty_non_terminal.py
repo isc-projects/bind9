@@ -39,7 +39,6 @@ import pytest
 from isctest.template import ANS1, NS2
 
 import isctest
-import isctest.zone
 
 pytestmark = [
     pytest.mark.asyncserver_test,

@@ -16,7 +16,6 @@ import subprocess
 import pytest
 
 import isctest
-import isctest.mark
 
 EXTRA_ARTIFACTS = pytest.mark.extra_artifacts(
     [

@@ -16,7 +16,6 @@ import os
 import pytest
 
 import isctest
-import isctest.mark
 
 
 def test_checkconf_effective():

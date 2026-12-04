@@ -20,9 +20,6 @@ from nsec_synthesis.common import (
 )
 
 import isctest
-import isctest.mark
-import isctest.template
-import isctest.zone
 
 EVIL = f"evil.{F023_ZONE}"
 POISON = f"0.{EVIL}"

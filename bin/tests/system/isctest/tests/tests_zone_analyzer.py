@@ -24,7 +24,7 @@ from dns.name import Name
 import dns.name
 import pytest
 
-import isctest.name
+import isctest
 
 # set of properies present in the tested zone - read by tests_zone_analyzer.py
 CATEGORIES = frozenset(

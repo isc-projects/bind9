@@ -21,7 +21,6 @@ from nsec_synthesis.common import (
 )
 
 import isctest
-import isctest.mark
 
 POISON_NEXT = f"z.{F004_ZONE}"
 

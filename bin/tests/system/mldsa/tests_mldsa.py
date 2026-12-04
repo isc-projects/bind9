@@ -25,7 +25,6 @@ from isctest.template import NS1, zones
 from isctest.zone import FileZoneKey, Zone
 
 import isctest
-import isctest.mark
 
 pytestmark = [
     isctest.mark.with_algorithm("MLDSA44"),

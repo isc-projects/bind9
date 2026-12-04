@@ -27,7 +27,6 @@ from nsec3.common import (
 )
 
 import isctest
-import isctest.mark
 
 pytestmark = NSEC3_MARK
 
