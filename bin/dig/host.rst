@@ -47,11 +47,13 @@ Options
 
 ``-a``
    The ``-a`` ("all") option is normally equivalent to ``-v -t ANY``. It
-   also affects the behavior of the ``-l`` list zone option.
+   also affects the behavior of the ``-l`` list zone option. (Note that
+   many name servers, including ``named``, refuse to answer type-ANY
+   queries recursively.)
 
 ``-A``
    The ``-A`` ("almost all") option is equivalent to ``-a``, except that RRSIG,
-   NSEC, and NSEC3 records are omitted from the output.
+   NSEC, and NSEC3 records are omitted from the output, if any.
 
 ``-c class``
    This option specifies the query class, which can be used to lookup HS (Hesiod) or CH (Chaosnet)
@@ -119,7 +121,7 @@ Options
    This option specifies TCP or UDP. By default, ``host`` uses UDP when making queries; the
    ``-T`` option makes it use a TCP connection when querying the name
    server. TCP is automatically selected for queries that require
-   it, such as zone transfer (AXFR) requests. Type ``ANY`` queries default
+   it, such as zone transfer (AXFR) requests. Type ANY queries default
    to TCP, but can be forced to use UDP initially via ``-U``.
 
 ``-m flag``
