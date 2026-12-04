@@ -33,7 +33,6 @@ import dns.rrset
 
 from isctest.hypothesis.strategies import dns_names, sampled_from
 import isctest
-import isctest.name
 
 from hypothesis import assume, given
 

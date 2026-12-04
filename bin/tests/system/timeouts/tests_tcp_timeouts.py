@@ -22,7 +22,7 @@ import dns.query
 import dns.rdataclass
 import dns.rdatatype
 
-import isctest.mark
+import isctest
 
 pytestmark = pytest.mark.extra_artifacts(
     [

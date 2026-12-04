@@ -16,7 +16,7 @@ import shutil
 
 import pytest
 
-import isctest.mark
+import isctest
 
 pytestmark = [
     isctest.mark.supported_openssl_version,

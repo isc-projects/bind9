@@ -43,9 +43,7 @@ import dns.rrset
 from isctest.hypothesis.strategies import dns_names, dns_rdatatypes_without_meta
 from hypothesis import assume, example, given, settings
 
-import isctest.check
-import isctest.name
-import isctest.query
+import isctest
 
 pytestmark = pytest.mark.extra_artifacts(
     [
