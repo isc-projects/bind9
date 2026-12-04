@@ -79,7 +79,7 @@ cat_d() {
 
 digcomp() {
   {
-    output=$($PERL $TOP_SRCDIR/bin/tests/system/digcomp.pl "$@")
+    output=$($PYTHON -m isctest.tools.digcomp "$@")
     result=$?
   } || true
   [ -n "$output" ] && {
