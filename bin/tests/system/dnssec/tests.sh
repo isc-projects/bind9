@@ -55,15 +55,20 @@ showprivate() {
   echo "-- $* --"
   dig_with_opts +nodnssec +short "@$2" -t type65534 "$1" | cut -f3 -d' ' \
     | while read -r record; do
-      # shellcheck disable=SC2016
-      $PERL -e 'my $rdata = pack("H*", @ARGV[0]);
-                die "invalid record" unless length($rdata) == 5;
-                my ($alg, $key, $remove, $complete) = unpack("CnCC", $rdata);
-                my $action = "signing";
-                $action = "removing" if $remove;
-                my $state = " (incomplete)";
-                $state = " (complete)" if $complete;
-                print ("$action: alg: $alg, key: $key$state\n");' "$record"
+      $PYTHON - "$record" <<'EOF'
+import struct
+import sys
+
+rdata = bytes.fromhex(sys.argv[1])
+if len(rdata) != 5:
+    sys.exit(f"invalid signing record: {len(rdata)} bytes (expected 5)")
+
+alg, keyid, remove, complete = struct.unpack_from(">BHBB", rdata)
+
+action = "removing" if remove else "signing"
+state = "complete" if complete else "incomplete"
+print(f"{action}: alg: {alg}, key: {keyid} ({state})")
+EOF
     done
 }
 
@@ -79,20 +84,12 @@ checkprivate() {
 
 # check that a zone file is raw format, version 0
 israw0() {
-  # shellcheck disable=SC2016
-  $PERL <"$1" -e 'binmode STDIN;
-	             read(STDIN, $input, 8);
-	             ($style, $version) = unpack("NN", $input);
-	             exit 1 if ($style != 2 || $version != 0);' || return $?
+  test "$($PYTHON -m isctest.tools.rawzone version "$1")" = "0"
 }
 
 # check that a zone file is raw format, version 1
 israw1() {
-  # shellcheck disable=SC2016
-  $PERL <"$1" -e 'binmode STDIN;
-		     read(STDIN, $input, 8);
-                     ($style, $version) = unpack("NN", $input);
-                     exit 1 if ($style != 2 || $version != 1);' || return $?
+  test "$($PYTHON -m isctest.tools.rawzone version "$1")" = "1"
 }
 
 # strip NS and RRSIG NS from input
@@ -112,6 +109,12 @@ check_secroots_layout() {
 	     /Secure roots:/ { if (empty) exit(1) }
 	     /Negative trust anchors:/ { if (!empty) exit(1) }
 	     { empty=0 }' $1 || return $?
+}
+
+# sleep until the given time (seconds since the epoch)
+sleep_until() {
+  delay=$(($1 - $(date +%s)))
+  [ "$delay" -le 0 ] || sleep "$delay"
 }
 
 # Check the example. domain
@@ -2011,8 +2014,7 @@ ret=0
   cd signer || exit 1
   TZ=UTC $SIGNER -O full -f signer.out.9 -S -N date -o example example2.db >/dev/null
 ) || ret=1
-# shellcheck disable=SC2016
-now=$(TZ=UTC $PERL -e '@lt=localtime(); printf "%.4d%0.2d%0.2d00\n",$lt[5]+1900,$lt[4]+1,$lt[3];')
+now=$(date -u +%Y%m%d00)
 serial=$(awk '/^;/ { next; } $4 == "SOA" { print $7 }' signer/signer.out.9)
 [ "$now" -eq "$serial" ] || ret=1
 n=$((n + 1))
@@ -2310,8 +2312,7 @@ rndc_reload ns4 10.53.0.4
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n.2
 lines=$(wc -l <rndc.out.ns4.test$n.2)
 [ "$lines" -eq 5 ] || ret=1
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if [ "$ret" -ne 0 ]; then echo_i "failed - adding NTA's failed"; fi
 status=$((status + ret))
@@ -2353,8 +2354,7 @@ echo_i "waiting for NTA rechecks/expirations"
 # fakenode.secure.example should both be lifted, but badds.example
 # should still be going.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay =  '"$start"' + 10 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 10))
 dig_with_opts b.secure.example. a @10.53.0.4 >dig.out.ns4.test$n.8 || ret=1
 grep "status: SERVFAIL" dig.out.ns4.test$n.8 >/dev/null && ret=1
 grep "flags:[^;]* ad[^;]*;" dig.out.ns4.test$n.8 >/dev/null || ret=1
@@ -2374,8 +2374,7 @@ ret=0
 # it should still be NTA'd, but badds.example used the default
 # lifetime of 12s, so it should revert to SERVFAIL now.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 13 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 13))
 # check nta table
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n._11
 lines=$(grep -c " expiry " rndc.out.ns4.test$n._11 || true)
@@ -2398,8 +2397,7 @@ ret=0
 #
 # at t=21, all the NTAs should have expired.
 #
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 21 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 21))
 # check correct behavior after bogus.example expiry
 dig_with_opts d.secure.example. a @10.53.0.4 >dig.out.ns4.test$n.14 || ret=1
 grep "status: SERVFAIL" dig.out.ns4.test$n.14 >/dev/null && ret=1
@@ -2477,8 +2475,7 @@ rndccmd 10.53.0.4 nta -f -l 10s badds.example 2>&1 | sed 's/^/ns4 /' | cat_i
 rndccmd 10.53.0.4 nta -d >rndc.out.ns4.test$n.2
 lines=$(grep -c " expiry " rndc.out.ns4.test$n.2 || true)
 [ "$lines" -eq 2 ] || ret=1
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if [ "$ret" -ne 0 ]; then echo_i "failed - NTA persistence: adding NTA's failed"; fi
 status=$((status + ret))
@@ -2493,8 +2490,7 @@ rm -f ns4/named.pid
 # (lifetime=10s) would have expired, and then restart ns4.
 #
 echo_i "waiting till 14s have passed since NTAs were added before restarting ns4"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 14 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 14))
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2559,8 +2555,7 @@ sleep 4
 #
 future="$(($(date +%Y) + 20))0101010000"
 echo "secure.example. regular $future" >ns4/_default.nta
-# shellcheck disable=SC2016
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2574,8 +2569,7 @@ fi
 # nta-recheck is configured as 9s, so at t=12 the NTAs for
 # secure.example. should be lifted as it is not a forced NTA.
 echo_i "waiting till 12s have passed after ns4 was restarted"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 12 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 12))
 
 # secure.example. should now return an AD=1 answer (still validates) as
 # the NTA has been lifted.
@@ -2616,7 +2610,7 @@ sleep 4
 # _default.nta file with the forced attribute and some future timestamp.
 #
 echo "secure.example. forced $future" >ns4/_default.nta
-start=$($PERL -e 'print time()."\n";')
+start=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2630,8 +2624,7 @@ fi
 # nta-recheck is configured as 9s, but even at t=12 the NTAs for
 # secure.example. should not be lifted as it is a forced NTA.
 echo_i "waiting till 12s have passed after ns4 was restarted"
-# shellcheck disable=SC2016
-$PERL -e 'my $delay = '"$start"' + 12 - time(); select(undef, undef, undef, $delay) if ($delay > 0);'
+sleep_until $((start + 12))
 
 # secure.example. should now return an AD=0 answer (non-authenticated)
 # as the NTA is still there.
@@ -2664,7 +2657,7 @@ sleep 4
 # _default.nta file with a lifetime well into the future.
 #
 echo "secure.example. forced $future" >ns4/_default.nta
-added=$($PERL -e 'print time()."\n";')
+added=$(date +%s)
 
 if
   start_server --noclean --restart --port "$PORT" ns4
@@ -2693,16 +2686,17 @@ ts_with_zone="$ts $(date +%z)"
 echo "ts=$ts" >rndc.out.ns4.test$n.2
 echo "ts_with_zone=$ts_with_zone" >>rndc.out.ns4.test$n.2
 echo "added=$added" >>rndc.out.ns4.test$n.2
-if $PERL -e 'use Time::Piece; use Time::Seconds;' 2>/dev/null; then
-  # ntadiff.pl computes $ts_with_zone - ($added + 1week)
-  d=$($PERL ./ntadiff.pl "$ts_with_zone" "$added")
-  echo "d=$d" >>rndc.out.ns4.test$n.2
-  # diff from $added(now) + 1week to the clamped NTA lifetime should be
-  # less than a few seconds (handle daylight saving changes by adding 3600).
-  [ "$d" -lt 3610 ] || ret=1
-else
-  echo_i "skipped ntadiff test; install PERL module Time::Piece"
-fi
+d=$($PYTHON -c '
+import datetime
+import sys
+
+expiry = datetime.datetime.strptime(sys.argv[1], "%d-%b-%Y %H:%M:%S.000 %z")
+print(abs(int(expiry.timestamp()) - (int(sys.argv[2]) + 7 * 86400)))
+' "$ts_with_zone" "$added")
+echo "d=$d" >>rndc.out.ns4.test$n.2
+# diff from $added(now) + 1week to the clamped NTA lifetime should be
+# less than a few seconds (handle daylight saving changes by adding 3600).
+[ "$d" -lt 3610 ] || ret=1
 
 echo_i "testing 'rndc nta' lifetime clamping"
 rndccmd 10.53.0.4 nta -d | grep ": permanent" >rndc.out.ns4.test$n.1 2>/dev/null
@@ -2752,22 +2746,20 @@ status=$((status + ret))
 
 echo_i "completed NTA tests"
 
-# Run a minimal update test if possible.  This is really just
-# a regression test for RT #2399; more tests should be added.
-
-if $PERL -e 'use Net::DNS;' 2>/dev/null; then
-  echo_i "running DNSSEC update test"
-  ret=0
-  {
-    output=$($PERL dnssec_update_test.pl -s 10.53.0.3 -p "$PORT" dynamic.example.)
-    rc=$?
-  } || true
-  test "$rc" -eq 0 || ret=1
-  echo "$output" | cat_i
-  [ $ret -eq 1 ] && status=1
-else
-  echo_i "The DNSSEC update test requires the Net::DNS library." >&2
-fi
+# regression test for RT #2399
+n=$((n + 1))
+echo_i "checking adding and deleting a name in a signed zone ($n)"
+ret=0
+$NSUPDATE <<END >nsupdate.out.test$n 2>&1 || ret=1
+server 10.53.0.3 ${PORT}
+zone dynamic.example.
+update add a.dynamic.example. 300 A 73.80.65.49
+send
+update delete a.dynamic.example.
+send
+END
+test "$ret" -eq 0 || echo_i "failed"
+status=$((status + ret))
 
 n=$((n + 1))
 echo_i "checking managed key maintenance has not started yet ($n)"
@@ -3364,9 +3356,10 @@ time=$(awk 'BEGIN { m["Jan"] = "01"; m["Feb"] = "02"; m["Mar"] = "03";
 		   m["Oct"] = "10"; m["Nov"] = "11"; m["Dec"] = "12";}
 	 /next resign time:/ { printf "%d%s%02d%s\n", $7, m[$6], $5, $8 }' rndc.out.ns3.test$n | sed 's/://g')
 dig_with_opts +noall +answer "$qname" "$qtype" @10.53.0.3 >dig.out.test$n
-expire=$(awk '$4 == "RRSIG" { print $9 }' dig.out.test$n)
-inception=$(awk '$4 == "RRSIG" { print $10 }' dig.out.test$n)
-$PERL -e 'exit(0) if ("'"$time"'" lt "'"$expire"'" && "'"$time"'" gt "'"$inception"'"); exit(1);' || ret=1
+expire=$(awk '$4 == "RRSIG" { print $9; exit }' dig.out.test$n)
+inception=$(awk '$4 == "RRSIG" { print $10; exit }' dig.out.test$n)
+[ "$time" -lt "$expire" ] || ret=1
+[ "$time" -gt "$inception" ] || ret=1
 n=$((n + 1))
 test "$ret" -eq 0 || echo_i "failed"
 status=$((status + ret))
@@ -4490,7 +4483,12 @@ echo_i "checking signatures-validity second field hours vs days ($n)"
 ret=0
 # zone configured with 'signatures-validity 500d; signatures-refresh 1d'
 # 499 days in the future w/ a 20 minute runtime to now allowance
-min=$(TZ=UTC $PERL -e '@lt=localtime(time() + 499*3600*24 - 20*60); printf "%.4d%0.2d%0.2d%0.2d%0.2d%0.2d\n",$lt[5]+1900,$lt[4]+1,$lt[3],$lt[2],$lt[1],$lt[0];')
+min=$($PYTHON -c '
+import time
+
+min_expiry = time.time() + 499 * 86400 - 20 * 60
+print(time.strftime("%Y%m%d%H%M%S", time.gmtime(min_expiry)))
+')
 dig_with_opts @10.53.0.2 hours-vs-days AXFR >dig.out.ns2.test$n
 awk -v min=$min '$4 == "RRSIG" { if ($9 < min) { exit(1); } }' dig.out.ns2.test$n || ret=1
 n=$((n + 1))
