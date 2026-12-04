@@ -786,6 +786,7 @@ clone_lookup(dig_lookup_t *lookold, bool servers) {
 	looknew->udpsize = lookold->udpsize;
 	looknew->edns = lookold->edns;
 	looknew->recurse = lookold->recurse;
+	looknew->recurse_set = lookold->recurse_set;
 	looknew->aaonly = lookold->aaonly;
 	looknew->adflag = lookold->adflag;
 	looknew->cdflag = lookold->cdflag;
