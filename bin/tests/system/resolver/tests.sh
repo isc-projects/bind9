@@ -564,27 +564,27 @@ status=`expr $status + $ret`
 n=`expr $n + 1`
 echo_i "check prefetch qtype * (${n})"
 ret=0
-$DIG $DIGOPTS @10.53.0.5 fetchall.tld any > dig.out.1.${n} || ret=1
+$DIG $DIGOPTS @10.53.0.5 fetchall.tld txt > dig.out.1.${n} || ret=1
 ttl1=`awk '/"A" "short" "ttl"/ { print $2 - 2 }' dig.out.1.${n}`
 # sleep so we are in prefetch range
 sleep ${ttl1:-0}
 # trigger prefetch
-$DIG $DIGOPTS @10.53.0.5 fetchall.tld any > dig.out.2.${n} || ret=1
+$DIG $DIGOPTS @10.53.0.5 fetchall.tld txt > dig.out.2.${n} || ret=1
 ttl2=`awk '/"A" "short" "ttl"/ { print $2 }' dig.out.2.${n}`
 sleep 1
 # check that the nameserver is still alive
-$DIG $DIGOPTS @10.53.0.5 fetchall.tld any > dig.out.3.${n} || ret=1
+$DIG $DIGOPTS @10.53.0.5 fetchall.tld txt > dig.out.3.${n} || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=`expr $status + $ret`
 
 n=`expr $n + 1`
 echo_i "check that E was logged on EDNS queries in the query log (${n})"
 ret=0
-$DIG $DIGOPTS @10.53.0.5 +edns edns.fetchall.tld any > dig.out.2.${n} || ret=1
-grep "query: edns.fetchall.tld IN ANY +E" ns5/named.run > /dev/null || ret=1
-$DIG $DIGOPTS @10.53.0.5 +noedns noedns.fetchall.tld any > dig.out.2.${n} || ret=1
-grep "query: noedns.fetchall.tld IN ANY" ns5/named.run > /dev/null || ret=1
-grep "query: noedns.fetchall.tld IN ANY +E" ns5/named.run > /dev/null && ret=1
+$DIG $DIGOPTS @10.53.0.5 +edns edns.fetchall.tld a > dig.out.2.${n} || ret=1
+grep "query: edns.fetchall.tld IN A +E" ns5/named.run > /dev/null || ret=1
+$DIG $DIGOPTS @10.53.0.5 +noedns noedns.fetchall.tld a > dig.out.2.${n} || ret=1
+grep "query: noedns.fetchall.tld IN A" ns5/named.run > /dev/null || ret=1
+grep "query: noedns.fetchall.tld IN A +E" ns5/named.run > /dev/null && ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=`expr $status + $ret`
 
@@ -607,11 +607,11 @@ edns=`$FEATURETEST --edns-version`
 n=`expr $n + 1`
 echo_i "check that EDNS version is logged (${n})"
 ret=0
-$DIG $DIGOPTS @10.53.0.5 +edns edns0.fetchall.tld any > dig.out.2.${n} || ret=1
-grep "query: edns0.fetchall.tld IN ANY +E(0)" ns5/named.run > /dev/null || ret=1
+$DIG $DIGOPTS @10.53.0.5 +edns edns0.fetchall.tld a > dig.out.2.${n} || ret=1
+grep "query: edns0.fetchall.tld IN A +E(0)" ns5/named.run > /dev/null || ret=1
 if test ${edns:-0} != 0; then
-    $DIG $DIGOPTS @10.53.0.5 +edns=1 edns1.fetchall.tld any > dig.out.2.${n} || ret=1
-    grep "query: edns1.fetchall.tld IN ANY +E(1)" ns5/named.run > /dev/null || ret=1
+    $DIG $DIGOPTS @10.53.0.5 +edns=1 edns1.fetchall.tld a > dig.out.2.${n} || ret=1
+    grep "query: edns1.fetchall.tld IN A +E(1)" ns5/named.run > /dev/null || ret=1
 fi
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=`expr $status + $ret`
@@ -870,6 +870,96 @@ $RNDCCMD 10.53.0.1 flush || ret=1
 $DIG $DIGOPTS foo.bar.sub.tld1 @10.53.0.1 TXT > dig.out.ns1.test${n} || ret=1
 grep "status: NOERROR" dig.out.ns1.test${n} > /dev/null || ret=1
 grep "IN.*TXT.*baz" dig.out.ns1.test${n} > /dev/null || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+# check that the answer in the given dig output is REFUSED and empty
+refused() {
+    grep "status: REFUSED" "$1" > /dev/null || return 1
+    grep "ANSWER: 0," "$1" > /dev/null || return 1
+}
+
+for proto in notcp tcp
+do
+    n=$((n+1))
+    echo_i "check that a recursive ANY query is refused (+${proto}) (${n})"
+    ret=0
+    $RNDCCMD 10.53.0.5 flush || ret=1
+    # a cache miss cannot tell which types exist at the name: refuse ANY
+    # instead of substituting an address query or a NODATA answer
+    $DIG $DIGOPTS +${proto} +rec @10.53.0.5 mx-only.tld any > dig.out.1.${n} || ret=1
+    refused dig.out.1.${n} || ret=1
+    # an explicit MX query still resolves; ANY is refused consistently
+    # even after that RRset has been cached
+    $DIG $DIGOPTS +${proto} @10.53.0.5 mx-only.tld mx > dig.out.2.${n} || ret=1
+    grep "status: NOERROR" dig.out.2.${n} > /dev/null || ret=1
+    grep "ANSWER: 1," dig.out.2.${n} > /dev/null || ret=1
+    grep "^mx-only\.tld\..*IN.MX" dig.out.2.${n} > /dev/null || ret=1
+    $DIG $DIGOPTS +${proto} +rec @10.53.0.5 mx-only.tld any > dig.out.3.${n} || ret=1
+    refused dig.out.3.${n} || ret=1
+    if [ $ret != 0 ]; then echo_i "failed"; fi
+    status=$((status + ret))
+
+    n=$((n+1))
+    echo_i "check that a non-recursive ANY query inspects the cache (+${proto}) (${n})"
+    ret=0
+    $RNDCCMD 10.53.0.5 flush || ret=1
+    # on a cache miss it is handled like a non-recursive query of any
+    # other type; it is not refused
+    $DIG $DIGOPTS +${proto} +norec @10.53.0.5 mx-only.tld mx > dig.out.1.${n} || ret=1
+    $DIG $DIGOPTS +${proto} +norec @10.53.0.5 mx-only.tld any > dig.out.2.${n} || ret=1
+    grep "ANSWER: 0," dig.out.1.${n} > /dev/null || ret=1
+    grep "ANSWER: 0," dig.out.2.${n} > /dev/null || ret=1
+    rcode1=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.1.${n})
+    rcode2=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.2.${n})
+    [ -n "$rcode2" ] && [ "$rcode1" = "$rcode2" ] || ret=1
+    [ "$rcode2" != "REFUSED" ] || ret=1
+    # once a recursive query has populated the cache, the non-recursive
+    # ANY query returns what is cached at the name
+    $DIG $DIGOPTS +${proto} @10.53.0.5 mx-only.tld mx > dig.out.3.${n} || ret=1
+    grep "status: NOERROR" dig.out.3.${n} > /dev/null || ret=1
+    $DIG $DIGOPTS +${proto} +norec @10.53.0.5 mx-only.tld any > dig.out.4.${n} || ret=1
+    grep "status: NOERROR" dig.out.4.${n} > /dev/null || ret=1
+    grep "ANSWER: 1," dig.out.4.${n} > /dev/null || ret=1
+    grep "^mx-only\.tld\..*IN.MX" dig.out.4.${n} > /dev/null || ret=1
+    # a cached NXDOMAIN is returned for a non-recursive ANY query, too
+    $DIG $DIGOPTS +${proto} @10.53.0.5 nxdomain-any.tld a > dig.out.5.${n} || ret=1
+    grep "status: NXDOMAIN" dig.out.5.${n} > /dev/null || ret=1
+    $DIG $DIGOPTS +${proto} +norec @10.53.0.5 nxdomain-any.tld any > dig.out.6.${n} || ret=1
+    grep "status: NXDOMAIN" dig.out.6.${n} > /dev/null || ret=1
+    grep "ANSWER: 0," dig.out.6.${n} > /dev/null || ret=1
+    if [ $ret != 0 ]; then echo_i "failed"; fi
+    status=$((status + ret))
+done
+
+n=$((n+1))
+echo_i "check that a recursive ANY query is refused when the name is cached (${n})"
+ret=0
+$RNDCCMD 10.53.0.1 flush || ret=1
+$DIG $DIGOPTS +notcp +rec @10.53.0.1 www.example.org any > dig.out.1.${n} || ret=1
+refused dig.out.1.${n} || ret=1
+$DIG $DIGOPTS +notcp @10.53.0.1 www.example.org a > dig.out.2.${n} || ret=1
+grep "status: NOERROR" dig.out.2.${n} > /dev/null || ret=1
+grep "^www\.example\.org\..*IN.A" dig.out.2.${n} > /dev/null || ret=1
+$DIG $DIGOPTS +notcp +rec @10.53.0.1 www.example.org any > dig.out.3.${n} || ret=1
+refused dig.out.3.${n} || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n+1))
+echo_i "check that a recursive ANY query below a delegation is refused (${n})"
+ret=0
+# ns7 is authoritative for sub.tld1, which delegates bar.sub.tld1
+# elsewhere; an ANY query for a name below that delegation could only
+# be answered by recursing, so it is refused when recursion is
+# requested...
+$DIG $DIGOPTS +notcp +rec @10.53.0.7 foo.bar.sub.tld1 any > dig.out.1.${n} || ret=1
+refused dig.out.1.${n} || ret=1
+# ...and answered with the referral when it is not
+$DIG $DIGOPTS +notcp +norec @10.53.0.7 foo.bar.sub.tld1 any > dig.out.2.${n} || ret=1
+grep "status: NOERROR" dig.out.2.${n} > /dev/null || ret=1
+grep "ANSWER: 0," dig.out.2.${n} > /dev/null || ret=1
+grep "^bar\.sub\.tld1\..*IN.NS" dig.out.2.${n} > /dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 

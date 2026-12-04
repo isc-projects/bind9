@@ -849,6 +849,7 @@ make_empty_lookup(void) {
 	looknew->udpsize = -1;
 	looknew->edns = -1;
 	looknew->recurse = true;
+	looknew->recurse_set = false;
 	looknew->aaonly = false;
 	looknew->adflag = false;
 	looknew->cdflag = false;
@@ -995,6 +996,7 @@ clone_lookup(dig_lookup_t *lookold, bool servers) {
 	looknew->udpsize = lookold->udpsize;
 	looknew->edns = lookold->edns;
 	looknew->recurse = lookold->recurse;
+	looknew->recurse_set = lookold->recurse_set;
 	looknew->aaonly = lookold->aaonly;
 	looknew->adflag = lookold->adflag;
 	looknew->cdflag = lookold->cdflag;

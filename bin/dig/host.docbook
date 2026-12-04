@@ -134,7 +134,9 @@
 	    "All". The <option>-a</option> option is normally equivalent
 	    to <option>-v -t <literal>ANY</literal></option>.
 	    It also affects the behaviour of the <option>-l</option>
-	    list zone option.
+	    list zone option.  (Note that many name servers, including
+	    <command>named</command>, refuse to answer type-ANY queries
+	    recursively.)
 	  </para>
 	</listitem>
       </varlistentry>

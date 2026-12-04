@@ -6683,6 +6683,16 @@ redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 		dns_zone_detach(&zone);
 
 	/*
+	 * ANY queries are never resolved (see query_find()): unless
+	 * the redirect namespace is served locally, there is nothing to
+	 * redirect to that would not depend on the cache contents.
+	 */
+	if (qtype == dns_rdatatype_any && !is_zone) {
+		dns_db_detach(&db);
+		return (ISC_R_NOTFOUND);
+	}
+
+	/*
 	 * Lookup the requested data in the redirect zone.
 	 */
 	result = dns_db_findext(db, redirectname, version,
@@ -7247,6 +7257,29 @@ query_find(ns_client_t *client, dns_fetchevent_t *event, dns_rdatatype_t qtype)
 			inc_stats(client, dns_nsstatscounter_udp);
 	}
 
+	/*
+	 * ANY queries are never resolved: the resolver does not send
+	 * them upstream, and there is no other way to learn which types
+	 * exist at a name.  When recursion is requested and available,
+	 * an ANY query that cannot be answered from authoritative data
+	 * is therefore refused, in the spirit of RFC 8482, whether or
+	 * not the cache already holds records for the name.  The
+	 * alternative to an error is a positive answer, never a NODATA
+	 * one: resolvers cache a NODATA answer to an ANY query as the
+	 * absence of all records at the name, so it would blank the
+	 * name in any forwarder that still forwards ANY queries.
+	 *
+	 * ANY queries that do not recurse (RD=0, or recursion not
+	 * available to the client) are processed as usual, so the
+	 * cache can still be inspected with them.
+	 */
+	if (qtype == dns_rdatatype_any && RECURSIONOK(client) &&
+	    (!authoritative || is_staticstub_zone))
+	{
+		QUERY_ERROR(DNS_R_REFUSED);
+		goto cleanup;
+	}
+
  db_find:
 	CTRACE(ISC_LOG_DEBUG(3), "query_find: db_find");
 	/*
@@ -7757,6 +7790,20 @@ query_find(ns_client_t *client, dns_fetchevent_t *event, dns_rdatatype_t qtype)
 				if (tzone != NULL)
 					dns_zone_detach(&tzone);
 			}
+			/*
+			 * An ANY query for a name delegated from this zone
+			 * could only be answered by recursing, which is
+			 * never done for ANY queries (see above): refuse it,
+			 * rather than answering with the referral, when
+			 * recursion was requested.
+			 */
+			if (qtype == dns_rdatatype_any && USECACHE(client) &&
+			    RECURSIONOK(client))
+			{
+				QUERY_ERROR(DNS_R_REFUSED);
+				goto cleanup;
+			}
+
 			/*
 			 * We're authoritative for an ancestor of QNAME.
 			 */

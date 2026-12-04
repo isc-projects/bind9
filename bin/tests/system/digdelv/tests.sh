@@ -698,6 +698,33 @@ ret=0
   if [ $ret -ne 0 ]; then echo_i "failed"; fi
   status=`expr $status + $ret`
 
+  n=$((n+1))
+  echo_i "check that dig does not set RD in ANY queries by default ($n)"
+  ret=0
+  i=0
+  # resolvers refuse recursive ANY queries
+  while read rd args
+  do
+    i=$((i+1))
+    $DIG $DIGOPTS +qr @10.53.0.2 $args > dig.out.test$n.$i 2>&1 || ret=1
+    sed -n '/^;; Sending:/,/^;; Got answer:/p' dig.out.test$n.$i > dig.out.test$n.$i.query
+    grep "^;; flags:" dig.out.test$n.$i.query > /dev/null || ret=1
+    if [ "$rd" = "rd" ]; then
+      grep "^;; flags:.* rd[; ]" dig.out.test$n.$i.query > /dev/null || ret=1
+    else
+      grep "^;; flags:.* rd[; ]" dig.out.test$n.$i.query > /dev/null && ret=1
+    fi
+  done <<EOF
+nord any ns2.example
+nord -t any ns2.example
+rd +rec any ns2.example
+rd any ns2.example +rd
+rd -t any +recurse ns2.example
+rd a ns2.example
+EOF
+  if [ $ret -ne 0 ]; then echo_i "failed"; fi
+  status=`expr $status + $ret`
+
 else
   echo_i "$DIG is needed, so skipping these dig tests"
 fi
@@ -725,6 +752,30 @@ if [ -x ${MDIG} ] ; then
   ret=0
   $MDIG $MDIGOPTS +tcp @10.53.0.3 +multi +norrcomments -t SOA example > dig.out.test$n || ret=1
   grep "; serial" < dig.out.test$n > /dev/null && ret=1
+  if [ $ret -ne 0 ]; then echo_i "failed"; fi
+  status=`expr $status + $ret`
+
+  # print the flags ns2 logged for the query for name $1 and type $2:
+  # "+" (RD=1) or "-" (RD=0), followed by "T" if it came over TCP
+  mdig_query_flags() {
+    sed -n "s/.*query: $1 IN $2 \([-+]\)[^T ]*\(T\{0,1\}\).*/\1\2/p" ns2/named.run
+  }
+
+  n=`expr $n + 1`
+  echo_i "check that mdig sends ANY queries over TCP and without RD by default ($n)"
+  ret=0
+  $MDIG $MDIGOPTS @10.53.0.2 -t any mdig1.example > dig.out.test$n.1 2>&1 || ret=1
+  [ "`mdig_query_flags mdig1.example ANY`" = "-T" ] || ret=1
+  $MDIG $MDIGOPTS @10.53.0.2 +recurse -t any mdig2.example > dig.out.test$n.2 2>&1 || ret=1
+  [ "`mdig_query_flags mdig2.example ANY`" = "+T" ] || ret=1
+  $MDIG $MDIGOPTS @10.53.0.2 +notcp -t any mdig3.example > dig.out.test$n.3 2>&1 || ret=1
+  [ "`mdig_query_flags mdig3.example ANY`" = "-" ] || ret=1
+  $MDIG $MDIGOPTS @10.53.0.2 -t a mdig4.example > dig.out.test$n.4 2>&1 || ret=1
+  [ "`mdig_query_flags mdig4.example A`" = "+" ] || ret=1
+  # the transport is shared by all the queries, RD is set per query
+  $MDIG $MDIGOPTS @10.53.0.2 -t any mdig5.example -t a mdig6.example > dig.out.test$n.5 2>&1 || ret=1
+  [ "`mdig_query_flags mdig5.example ANY`" = "-T" ] || ret=1
+  [ "`mdig_query_flags mdig6.example A`" = "+T" ] || ret=1
   if [ $ret -ne 0 ]; then echo_i "failed"; fi
   status=`expr $status + $ret`
 else
@@ -945,12 +996,12 @@ if [ -x ${DELV} ] ; then
   status=`expr $status + $ret`
 
   n=`expr $n + 1`
-  echo_i "check that delv -t ANY works ($n)"
+  echo_i "check that delv -t ANY fails ($n)"
   ret=0
+  # meta-type queries are never sent
   $DELV $DELVOPTS @10.53.0.3 -t ANY example > delv.out.test$n 2>&1 || ret=1
-  grep "^example." < delv.out.test$n > /dev/null || ret=1
-  check_ttl_range delv.out.test$n NS 300 || ret=1
-  check_ttl_range delv.out.test$n SOA 300 || ret=1
+  grep ";; resolution failed: REFUSED" delv.out.test$n > /dev/null || ret=1
+  grep "^example\." delv.out.test$n > /dev/null && ret=1
   if [ $ret != 0 ]; then echo_i "failed"; fi
   status=`expr $status + $ret`
 else
