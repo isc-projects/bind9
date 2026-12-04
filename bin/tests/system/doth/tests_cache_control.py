@@ -14,7 +14,6 @@ import base64
 import dns.message
 
 import isctest
-import isctest.mark
 
 pytestmark = [
     isctest.mark.with_curl,

@@ -13,7 +13,7 @@ import pytest
 
 from rpzrecurse import common
 
-import isctest.mark
+import isctest
 
 pytestmark = [
     isctest.mark.dnsrps_enabled,

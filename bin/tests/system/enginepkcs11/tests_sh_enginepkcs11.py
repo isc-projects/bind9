@@ -22,8 +22,6 @@ import dns.update
 import pytest
 
 import isctest
-import isctest.mark
-import isctest.template
 
 EXTRA_ARTIFACTS = pytest.mark.extra_artifacts(
     [

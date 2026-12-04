@@ -21,7 +21,7 @@ import dns.rdataclass
 import dns.rdatatype
 import pytest
 
-import isctest.mark
+import isctest
 
 pytestmark = pytest.mark.extra_artifacts(
     [

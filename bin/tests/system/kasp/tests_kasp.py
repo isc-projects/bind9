@@ -30,7 +30,6 @@ from isctest.kasp import KeyProperties, KeyTimingMetadata
 from isctest.util import newer_mtime, param
 
 import isctest
-import isctest.mark
 
 pytestmark = pytest.mark.extra_artifacts(
     [
