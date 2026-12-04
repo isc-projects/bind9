@@ -43,6 +43,9 @@ mr_issue_link_regex = re.compile(full_regex, re.IGNORECASE | re.MULTILINE)
 issue_ref_regex = re.compile(ISSUE_REF, re.IGNORECASE)
 
 modified_files = danger.git.modified_files
+affected_files = (
+    danger.git.modified_files + danger.git.created_files + danger.git.deleted_files
+)
 mr_labels = danger.gitlab.mr.labels
 target_branch = danger.gitlab.mr.target_branch
 is_backport = "Backport" in mr_labels or "Backport::Partial" in mr_labels
