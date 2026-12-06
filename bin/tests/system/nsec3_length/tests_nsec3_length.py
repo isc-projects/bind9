@@ -9,7 +9,7 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-import dns.message
+import dns.rdatatype
 
 import isctest
 
@@ -24,6 +24,7 @@ def bootstrap():
 
 
 def test_nsec3_invalid_length(ns2):
-    msg = dns.message.make_query("xxx.evil.test", "A")
-    res = isctest.query.udp(msg, ns2.ip)
+    res = isctest.query.tcp(
+        isctest.query.create("xxx.evil.test", dns.rdatatype.A), ns2.ip, attempts=1
+    )
     isctest.check.servfail(res)
