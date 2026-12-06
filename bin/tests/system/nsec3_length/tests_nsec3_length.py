@@ -23,7 +23,7 @@ def bootstrap():
     return {"trust_anchors": zone.trust_anchors()}
 
 
-def test_nsec3_invalid_length():
+def test_nsec3_invalid_length(ns2):
     msg = dns.message.make_query("xxx.evil.test", "A")
-    res = isctest.query.udp(msg, "10.53.0.2")
+    res = isctest.query.udp(msg, ns2.ip)
     isctest.check.servfail(res)
