@@ -35,7 +35,7 @@ from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseAction
 from isctest.asyncserver.actions import DnsResponseSend
 from isctest.asyncserver.handlers import ForwarderHandler, ResponseHandlerWrapper
 from isctest.asyncserver.matchers import Always, Qtype
-from isctest.template import NS6
+from isctest.template import NS3
 from isctest.zone import FileZoneKey
 
 # The malicious proxy relays every query to the real signed authoritative
@@ -79,7 +79,7 @@ class Attack:
         self._load_zsk()
 
     def _discover_nsec3_targets(
-        self, zone_file: str = "../ns6/evil.test.db.signed"
+        self, zone_file: str = "../ns3/evil.test.db.signed"
     ) -> None:
         """
         Set the (name, NSEC3) inject and modify targets from the signed zone.
@@ -94,7 +94,7 @@ class Attack:
         self._inject_name, self._inject_nsec3 = inject
         self._modify_name, _ = modify
 
-    def _load_zsk(self, key_dir: str = "../ns6") -> None:
+    def _load_zsk(self, key_dir: str = "../ns3") -> None:
         """
         Load the zone's ZSK (not the KSK) as a FileZoneKey.
         """
@@ -254,7 +254,7 @@ class RelayForwarder(ForwarderHandler):
     real authoritative server for evil.test.
     """
 
-    target = NS6.ip
+    target = NS3.ip
 
     def __init__(self, *qtypes: dns.rdatatype.RdataType) -> None:
         super().__init__()
