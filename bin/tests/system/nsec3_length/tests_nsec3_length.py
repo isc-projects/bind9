@@ -30,5 +30,5 @@ def bootstrap():
 
 def test_nsec3_invalid_length():
     msg = dns.message.make_query("xxx.evil.test", "A")
-    res = isctest.query.udp(msg, "10.53.0.5")
+    res = isctest.query.udp(msg, "10.53.0.2")
     isctest.check.servfail(res)

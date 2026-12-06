@@ -14,7 +14,7 @@
 # shellcheck source=conf.sh
 . ../../conf.sh
 
-echo_i "ns6/setup.sh"
+echo_i "ns3/setup.sh"
 
 $SIGNER -3 DEADBEEF -A -H 10 -o evil.test -t evil.test.db >/dev/null 2>&1
 $CHECKZONE -s full -f text -F text -o evil.test.db.signed2 evil.test evil.test.db.signed >/dev/null 2>&1

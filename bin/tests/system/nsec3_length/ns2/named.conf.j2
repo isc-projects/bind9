@@ -1,4 +1,4 @@
-// NS5
+// NS2
 
 options {
 	{% include_indented "_common/options.conf.j2" %}
@@ -16,5 +16,5 @@ trust-anchors {
 zone "evil.test" {
 	type forward;
 	forward only;
-	forwarders { 10.53.0.7 port @PORT@; };
+	forwarders { 10.53.0.1 port @PORT@; };
 };
