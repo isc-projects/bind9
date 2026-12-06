@@ -1,5 +1,7 @@
 // NS2
 
+{% set ans1 = Nameserver("ans1") %}
+
 options {
 	{% include_indented "_common/options.conf.j2" %}
 	allow-transfer { any; };
@@ -14,5 +16,5 @@ options {
 zone "evil.test" {
 	type forward;
 	forward only;
-	forwarders { 10.53.0.1 port @PORT@; };
+	forwarders { @ans1.ip@ port @PORT@; };
 };
