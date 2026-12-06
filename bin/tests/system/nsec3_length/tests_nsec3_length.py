@@ -24,6 +24,12 @@ def bootstrap():
 
 
 def test_nsec3_invalid_length(ns2):
+    """
+    Reproducer for #5749: an NSEC3 whose next hash is longer than a hash
+    can be must not make the validator read past its buffer.
+
+    Without the fix, only an ASAN build fails this test.
+    """
     res = isctest.query.tcp(
         isctest.query.create("xxx.evil.test", dns.rdatatype.A), ns2.ip, attempts=1
     )
