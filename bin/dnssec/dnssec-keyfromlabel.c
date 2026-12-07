@@ -31,6 +31,7 @@
 
 #include <dns/dnssec.h>
 #include <dns/fixedname.h>
+#include <dns/kasp.h>
 #include <dns/keyvalues.h>
 #include <dns/lib.h>
 #include <dns/name.h>
@@ -208,6 +209,9 @@ main(int argc, char **argv) {
 							   10);
 			if (result != ISC_R_SUCCESS || tag_max <= tag_min) {
 				fatal("-M range invalid");
+			}
+			if (tag_min + DNS_KASP_KEY_MIN_TAGRANGE > tag_max) {
+				fatal("-M range too small");
 			}
 			break;
 		}

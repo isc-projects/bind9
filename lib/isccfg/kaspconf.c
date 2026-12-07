@@ -418,6 +418,22 @@ cfg_kaspkey_fromconfig(const cfg_obj_t *config, dns_kasp_t *kasp,
 				}
 				CLEANUP(ISC_R_RANGE);
 			}
+
+			/*
+			 * Check that the tag range size is big enough.
+			 */
+			if (tag_min + DNS_KASP_KEY_MIN_TAGRANGE > tag_max) {
+				if (log_errors) {
+					kaspcfg_log(
+						obj, ISC_LOG_ERROR,
+						"dnssec-policy: tag-range %u-%u"
+						"too small (must be at least "
+						"of size %u)",
+						tag_min, tag_max,
+						DNS_KASP_KEY_MIN_TAGRANGE + 1);
+				}
+				CLEANUP(ISC_R_RANGE);
+			}
 			key->tag_min = tag_min;
 			key->tag_max = tag_max;
 		}

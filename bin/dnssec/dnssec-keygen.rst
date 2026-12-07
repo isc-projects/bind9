@@ -154,8 +154,8 @@ Options
    scenario, where each operator is given a range of key tags to
    prevent collisions among different operators.  The valid values
    for ``tag_min`` and ``tag_max`` are [0..65535].  The default allows all
-   key tag values to be produced.  This option is ignored when ``-k policy``
-   is specified.
+   key tag values to be produced.  The tag range needs to be 256 keys wide
+   or greater.  This option is ignored when ``-k policy`` is specified.
 
 .. option:: -q
 
