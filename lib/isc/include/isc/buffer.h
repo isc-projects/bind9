@@ -162,6 +162,8 @@
 #define isc_buffer_availablelength(b) ((b)->length - (b)->used)	   /* e-d */
 /*@}*/
 
+typedef struct isc__dynbuffer isc__dynbuffer_t;
+
 /*!
  * Note that the buffer structure is public.  This is principally so buffer
  * operations can be implemented using macros.  Applications are strongly
@@ -169,8 +171,9 @@
  */
 
 struct isc_buffer {
-	unsigned int magic;
+	uint32_t magic;
 	/*! The size of the data region. */
+
 	unsigned int length;
 	void	    *base ISC_ATTR_SIZED_BY_PTR(length);
 	/*@{*/
@@ -180,12 +183,17 @@ struct isc_buffer {
 	unsigned int active;
 	/*@}*/
 	/*! The extra bytes allocated for static buffer */
-	unsigned int extra;
-	bool	     dynamic;
+	bool dynamic;
 	/*! linkable */
 	ISC_LINK(isc_buffer_t) link;
 	/*! private internal elements */
 	isc_mem_t *mctx;
+};
+
+struct isc__dynbuffer {
+	isc_buffer_t base;
+	size_t	     length;
+	uint8_t	     extra[] ISC_ATTR_COUNTED_BY(length);
 };
 
 /***
@@ -1156,16 +1164,16 @@ isc_buffer_compact(isc_buffer_t *restrict b) {
 static inline void
 isc_buffer_allocate(isc_mem_t	      *mctx, isc_buffer_t **restrict dbufp,
 		    const unsigned int length) {
+	isc__dynbuffer_t *dynbuf;
+
 	REQUIRE(dbufp != NULL && *dbufp == NULL);
 
-	isc_buffer_t *dbuf = isc_mem_get(mctx, sizeof(*dbuf) + length);
-	uint8_t	     *bdata = (uint8_t *)dbuf + sizeof(*dbuf);
+	dynbuf = isc_mem_get(mctx, STRUCT_FLEX_SIZE(dynbuf, extra, length));
+	isc_buffer_init(&dynbuf->base, dynbuf->extra, length);
+	dynbuf->length = length;
+	isc_buffer_setmctx(&dynbuf->base, mctx);
 
-	isc_buffer_init(dbuf, bdata, length);
-	dbuf->extra = length;
-	isc_buffer_setmctx(dbuf, mctx);
-
-	*dbufp = dbuf;
+	*dbufp = &dynbuf->base;
 }
 
 static inline void
@@ -1232,20 +1240,23 @@ isc_buffer_reserve(isc_buffer_t *restrict dbuf, const unsigned int size) {
 }
 
 static inline void
-isc_buffer_free(isc_buffer_t **restrict dbufp) {
+isc_buffer_free(isc_buffer_t **dbufp) {
+	isc__dynbuffer_t *dynbuf;
+	isc_mem_t	 *mctx;
+
 	REQUIRE(dbufp != NULL && ISC_BUFFER_VALID(*dbufp));
 	REQUIRE((*dbufp)->mctx != NULL);
 
-	isc_buffer_t *dbuf = *dbufp;
-	isc_mem_t    *mctx = dbuf->mctx;
-	unsigned int  extra = dbuf->extra;
-
+	dynbuf = (void *)*dbufp;
 	*dbufp = NULL; /* destroy external reference */
 
-	isc_buffer_clearmctx(dbuf);
+	mctx = dynbuf->base.mctx;
 
-	isc_buffer_invalidate(dbuf);
-	isc_mem_put(mctx, dbuf, sizeof(*dbuf) + extra);
+	isc_buffer_clearmctx(&dynbuf->base);
+	isc_buffer_invalidate(&dynbuf->base);
+
+	isc_mem_put(mctx, dynbuf,
+		    STRUCT_FLEX_SIZE(dynbuf, extra, dynbuf->length));
 }
 
 static inline isc_result_t
