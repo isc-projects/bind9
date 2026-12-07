@@ -141,6 +141,15 @@ struct dns_kasp {
 #define DNS_KASP_KEY_ROLE_KSK 0x01
 #define DNS_KASP_KEY_ROLE_ZSK 0x02
 
+/*
+ * The range must be greater than 128 (to allow for revoked keys) or
+ * otherwise all candidate keys will fail the acceptence checks.
+ * Additionally no key will pass dns_kasp_key_match. A minimum tag
+ * range of 256 gives 128 possible collision free keys.  For
+ * easier comparisons, we set the range to minus one (255).
+ */
+#define DNS_KASP_KEY_MIN_TAGRANGE 255
+
 #define DNS_KASP_KEY_FORMATSIZE (DNS_NAME_FORMATSIZE + 64)
 
 isc_result_t
