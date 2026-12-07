@@ -115,13 +115,7 @@
 #include <isc/types.h>
 #include <isc/util.h>
 
-/*@{*/
-/*!
- *** Magic numbers
- ***/
-#define ISC_BUFFER_MAGIC    0x42756621U /* Buf!. */
-#define ISC_BUFFER_VALID(b) ISC_MAGIC_VALID(b, ISC_BUFFER_MAGIC)
-/*@}*/
+#define ISC_BUFFER_VALID(b) ISC_MAGIC_VALID(b, isc_buffer_magic)
 
 /*!
  * Size granularity for dynamically resizable buffers; when reserving
@@ -195,6 +189,8 @@ struct isc__dynbuffer {
 	size_t	     length;
 	uint8_t	     extra[] ISC_ATTR_COUNTED_BY(length);
 };
+
+constexpr uint32_t isc_buffer_magic = ISC_MAGIC('B', 'u', 'f', '!');
 
 /***
  *** Functions
@@ -625,18 +621,18 @@ isc_buffer_init(isc_buffer_t *restrict b, void *base,
 	REQUIRE(b != NULL);
 
 	*b = (isc_buffer_t){
+		.magic = isc_buffer_magic,
 		.base = base,
 		.length = length,
 		.link = ISC_LINK_INITIALIZER,
-		.magic = ISC_BUFFER_MAGIC,
 	};
 }
 
 static inline void
 isc_buffer_initnull(isc_buffer_t *restrict b) {
 	*b = (isc_buffer_t){
+		.magic = isc_buffer_magic,
 		.link = ISC_LINK_INITIALIZER,
-		.magic = ISC_BUFFER_MAGIC,
 	};
 }
 
