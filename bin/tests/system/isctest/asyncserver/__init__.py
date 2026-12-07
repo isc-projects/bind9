@@ -387,6 +387,8 @@ _ASYNCSERVER_RESPONSE_MARKER = "__is_asyncserver_response__"
 
 def _make_asyncserver_response(query: dns.message.Message) -> dns.message.Message:
     response = dns.message.make_response(query)
+    if query.ednsflags & dns.flags.DO:
+        response.ednsflags |= dns.flags.DO
     # Work around dnspython#1389
     response.index = None  # type: ignore[assignment]
     setattr(response, _ASYNCSERVER_RESPONSE_MARKER, True)
