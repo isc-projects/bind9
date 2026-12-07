@@ -142,3 +142,8 @@ src = [
 from-first = true
 lines-between-types = 1
 split-on-trailing-comma = false
+
+[tool.pyrefly]
+search-path = [
+    "bin/tests/system",
+]
