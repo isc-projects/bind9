@@ -543,7 +543,7 @@ stages:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
       variables:
         SHOTGUN_ROUNDS: 5
-        WEEKDAY: "1"  # run only on Monday mornings
+        WEEKDAY: "3"  # run only on Wednesday mornings
     - if: '$CI_PIPELINE_SOURCE =~ /^(api|pipeline|trigger|web)$/ && $REBASE_ONLY != "1"'
       variables:
         SHOTGUN_ROUNDS: 5
