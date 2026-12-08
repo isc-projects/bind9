@@ -1146,9 +1146,9 @@ greatest_version(isc_logfile_t *file, int versions, int *greatestp) {
 	 * It is safe to DE_CONST the file.name because it was copied
 	 * with isc_mem_strdup().
 	 */
-	bname = strrchr(file->name, sep);
+	DE_CONST(strrchr(file->name, sep), bname);
 #ifdef _WIN32
-	bname2 = strrchr(file->name, '\\');
+	DE_CONST(strrchr(file->name, '\\'), bname2);
 	if ((bname != NULL && bname2 != NULL && bname2 > bname) ||
 	    (bname == NULL && bname2 != NULL)) {
 		bname = bname2;

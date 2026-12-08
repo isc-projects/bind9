@@ -262,7 +262,7 @@ isc_backtrace_getsymbol(const void *addr, const char **symbolp,
 			unsigned long *offsetp)
 {
 	isc_result_t result = ISC_R_SUCCESS;
-	isc_backtrace_symmap_t *found;
+	const isc_backtrace_symmap_t *found;
 
 	/*
 	 * Validate the arguments: intentionally avoid using REQUIRE().
