@@ -1,7 +1,8 @@
 /ascii
 /compress
-/iterated_hash
+/dns_diff_appendlistminimal
 /dns_name_fromwire
+/iterated_hash
 /load-names
 /qp-dump
 /qplookups
