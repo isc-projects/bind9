@@ -999,68 +999,129 @@ refused() {
   grep "ANSWER: 0," "$1" >/dev/null || return 1
 }
 
-for proto in notcp tcp; do
-  n=$((n + 1))
-  echo_i "check that a recursive ANY query is refused (+${proto}) (${n})"
-  ret=0
-  rndccmd 10.53.0.5 flush || ret=1
-  # a cache miss cannot tell which types exist at the name: refuse ANY
-  # instead of substituting an address query or a NODATA answer
-  dig_with_opts +${proto} +rec @10.53.0.5 mx-only.tld any >dig.out.1.${n} || ret=1
-  refused dig.out.1.${n} || ret=1
-  # an explicit MX query still resolves; ANY is refused consistently
-  # even after that RRset has been cached
-  dig_with_opts +${proto} @10.53.0.5 mx-only.tld mx >dig.out.2.${n} || ret=1
-  grep "status: NOERROR" dig.out.2.${n} >/dev/null || ret=1
-  grep "ANSWER: 1," dig.out.2.${n} >/dev/null || ret=1
-  grep "^mx-only\.tld\..*IN.MX" dig.out.2.${n} >/dev/null || ret=1
-  dig_with_opts +${proto} +rec @10.53.0.5 mx-only.tld any >dig.out.3.${n} || ret=1
-  refused dig.out.3.${n} || ret=1
-  if [ $ret != 0 ]; then echo_i "failed"; fi
-  status=$((status + ret))
+# check that the response in the given dig output is empty and truncated
+truncated() {
+  grep "status: NOERROR" "$1" >/dev/null || return 1
+  grep "flags:[^;]* tc[ ;]" "$1" >/dev/null || return 1
+  if grep "flags:[^;]* aa[ ;]" "$1" >/dev/null; then return 1; fi
+  grep "ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1" "$1" >/dev/null || return 1
+}
 
-  n=$((n + 1))
-  echo_i "check that a non-recursive ANY query inspects the cache (+${proto}) (${n})"
-  ret=0
-  rndccmd 10.53.0.5 flush || ret=1
-  # on a cache miss it is handled like a non-recursive query of any
-  # other type; it is not refused
-  dig_with_opts +${proto} +norec @10.53.0.5 mx-only.tld mx >dig.out.1.${n} || ret=1
-  dig_with_opts +${proto} +norec @10.53.0.5 mx-only.tld any >dig.out.2.${n} || ret=1
-  grep "ANSWER: 0," dig.out.1.${n} >/dev/null || ret=1
-  grep "ANSWER: 0," dig.out.2.${n} >/dev/null || ret=1
-  rcode1=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.1.${n})
-  rcode2=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.2.${n})
-  [ -n "$rcode2" ] && [ "$rcode1" = "$rcode2" ] || ret=1
-  [ "$rcode2" != "REFUSED" ] || ret=1
-  # once a recursive query has populated the cache, the non-recursive
-  # ANY query returns what is cached at the name
-  dig_with_opts +${proto} @10.53.0.5 mx-only.tld mx >dig.out.3.${n} || ret=1
-  grep "status: NOERROR" dig.out.3.${n} >/dev/null || ret=1
-  dig_with_opts +${proto} +norec @10.53.0.5 mx-only.tld any >dig.out.4.${n} || ret=1
-  grep "status: NOERROR" dig.out.4.${n} >/dev/null || ret=1
-  grep "ANSWER: 1," dig.out.4.${n} >/dev/null || ret=1
-  grep "^mx-only\.tld\..*IN.MX" dig.out.4.${n} >/dev/null || ret=1
-  # a cached NXDOMAIN is returned for a non-recursive ANY query, too
-  dig_with_opts +${proto} @10.53.0.5 nxdomain-any.tld a >dig.out.5.${n} || ret=1
-  grep "status: NXDOMAIN" dig.out.5.${n} >/dev/null || ret=1
-  dig_with_opts +${proto} +norec @10.53.0.5 nxdomain-any.tld any >dig.out.6.${n} || ret=1
-  grep "status: NXDOMAIN" dig.out.6.${n} >/dev/null || ret=1
-  grep "ANSWER: 0," dig.out.6.${n} >/dev/null || ret=1
-  if [ $ret != 0 ]; then echo_i "failed"; fi
-  status=$((status + ret))
-done
+# check that the response in the given dig output is the authoritative
+# answer for mx-only.tld/ANY
+mx_only_answer() {
+  grep "status: NOERROR" "$1" >/dev/null || return 1
+  if grep "flags:[^;]* tc[ ;]" "$1" >/dev/null; then return 1; fi
+  grep "flags:[^;]* aa[ ;]" "$1" >/dev/null || return 1
+  grep "ANSWER: 1," "$1" >/dev/null || return 1
+  grep "^mx-only\.tld\..*IN.MX" "$1" >/dev/null || return 1
+}
+
+n=$((n + 1))
+echo_i "check that ANY queries over UDP get an empty truncated response (${n})"
+ret=0
+# ANY queries are only answered over TCP. Over UDP the response is
+# always empty and truncated, whatever the response over TCP would be:
+# authoritative data or NXDOMAIN (ns4), REFUSED from a resolver (ns5)
+# when recursion is requested, or the cache contents when it is not.
+dig_with_opts +notcp +ignore +norec @10.53.0.4 mx-only.tld any >dig.out.1.${n} || ret=1
+truncated dig.out.1.${n} || ret=1
+dig_with_opts +notcp +ignore +norec @10.53.0.4 nxdomain-any.tld any >dig.out.2.${n} || ret=1
+truncated dig.out.2.${n} || ret=1
+dig_with_opts +notcp +ignore +rec @10.53.0.5 mx-only.tld any >dig.out.3.${n} || ret=1
+truncated dig.out.3.${n} || ret=1
+dig_with_opts +notcp +ignore +norec @10.53.0.5 mx-only.tld any >dig.out.4.${n} || ret=1
+truncated dig.out.4.${n} || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n + 1))
+echo_i "check that an ANY query over UDP with a valid server cookie is answered (${n})"
+ret=0
+# A valid server cookie proves that the client address is not spoofed,
+# so the ANY query is answered over UDP. Get the server cookie with a
+# query of another type first.
+dig_with_opts +notcp +norec +cookie=0101010101010101 @10.53.0.4 mx-only.tld mx >dig.out.1.${n} || ret=1
+grep "status: NOERROR" dig.out.1.${n} >/dev/null || ret=1
+cookie=$(awk '$2 == "COOKIE:" { print $3 }' dig.out.1.${n})
+[ ${#cookie} -gt 16 ] || ret=1
+# a client cookie alone proves nothing
+dig_with_opts +notcp +ignore +norec +cookie=0101010101010101 @10.53.0.4 mx-only.tld any >dig.out.2.${n} || ret=1
+truncated dig.out.2.${n} || ret=1
+dig_with_opts +notcp +ignore +norec +cookie=${cookie} @10.53.0.4 mx-only.tld any >dig.out.3.${n} || ret=1
+mx_only_answer dig.out.3.${n} || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n + 1))
+echo_i "check that an authoritative ANY query is answered over TCP (${n})"
+ret=0
+# the authoritative answer withheld over UDP is given over TCP
+dig_with_opts +tcp +norec @10.53.0.4 mx-only.tld any >dig.out.${n} || ret=1
+mx_only_answer dig.out.${n} || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n + 1))
+echo_i "check that a recursive ANY query is refused (${n})"
+ret=0
+rndccmd 10.53.0.5 flush || ret=1
+# a cache miss cannot tell which types exist at the name: refuse ANY
+# instead of substituting an address query or a NODATA answer
+dig_with_opts +tcp +rec @10.53.0.5 mx-only.tld any >dig.out.1.${n} || ret=1
+refused dig.out.1.${n} || ret=1
+# an explicit MX query still resolves; ANY is refused consistently
+# even after that RRset has been cached
+dig_with_opts +tcp @10.53.0.5 mx-only.tld mx >dig.out.2.${n} || ret=1
+grep "status: NOERROR" dig.out.2.${n} >/dev/null || ret=1
+grep "ANSWER: 1," dig.out.2.${n} >/dev/null || ret=1
+grep "^mx-only\.tld\..*IN.MX" dig.out.2.${n} >/dev/null || ret=1
+dig_with_opts +tcp +rec @10.53.0.5 mx-only.tld any >dig.out.3.${n} || ret=1
+refused dig.out.3.${n} || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n + 1))
+echo_i "check that a non-recursive ANY query inspects the cache (${n})"
+ret=0
+rndccmd 10.53.0.5 flush || ret=1
+# on a cache miss it is handled like a non-recursive query of any
+# other type; it is not refused
+dig_with_opts +tcp +norec @10.53.0.5 mx-only.tld mx >dig.out.1.${n} || ret=1
+dig_with_opts +tcp +norec @10.53.0.5 mx-only.tld any >dig.out.2.${n} || ret=1
+grep "ANSWER: 0," dig.out.1.${n} >/dev/null || ret=1
+grep "ANSWER: 0," dig.out.2.${n} >/dev/null || ret=1
+rcode1=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.1.${n})
+rcode2=$(sed -n 's/.*status: \([A-Z]*\),.*/\1/p' dig.out.2.${n})
+[ -n "$rcode2" ] && [ "$rcode1" = "$rcode2" ] || ret=1
+[ "$rcode2" != "REFUSED" ] || ret=1
+# once a recursive query has populated the cache, the non-recursive
+# ANY query returns what is cached at the name
+dig_with_opts +tcp @10.53.0.5 mx-only.tld mx >dig.out.3.${n} || ret=1
+grep "status: NOERROR" dig.out.3.${n} >/dev/null || ret=1
+dig_with_opts +tcp +norec @10.53.0.5 mx-only.tld any >dig.out.4.${n} || ret=1
+grep "status: NOERROR" dig.out.4.${n} >/dev/null || ret=1
+grep "ANSWER: 1," dig.out.4.${n} >/dev/null || ret=1
+grep "^mx-only\.tld\..*IN.MX" dig.out.4.${n} >/dev/null || ret=1
+# a cached NXDOMAIN is returned for a non-recursive ANY query, too
+dig_with_opts +tcp @10.53.0.5 nxdomain-any.tld a >dig.out.5.${n} || ret=1
+grep "status: NXDOMAIN" dig.out.5.${n} >/dev/null || ret=1
+dig_with_opts +tcp +norec @10.53.0.5 nxdomain-any.tld any >dig.out.6.${n} || ret=1
+grep "status: NXDOMAIN" dig.out.6.${n} >/dev/null || ret=1
+grep "ANSWER: 0," dig.out.6.${n} >/dev/null || ret=1
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
 
 n=$((n + 1))
 echo_i "check that a recursive ANY query is refused when the name is cached (${n})"
 ret=0
 rndccmd 10.53.0.1 flush || ret=1
-dig_with_opts +notcp +rec @10.53.0.1 www.example.org any >dig.out.1.${n} || ret=1
+dig_with_opts +tcp +rec @10.53.0.1 www.example.org any >dig.out.1.${n} || ret=1
 refused dig.out.1.${n} || ret=1
 dig_with_opts +notcp @10.53.0.1 www.example.org a >dig.out.2.${n} || ret=1
 grep "status: NOERROR" dig.out.2.${n} >/dev/null || ret=1
 grep "^www\.example\.org\..*IN.A" dig.out.2.${n} >/dev/null || ret=1
-dig_with_opts +notcp +rec @10.53.0.1 www.example.org any >dig.out.3.${n} || ret=1
+dig_with_opts +tcp +rec @10.53.0.1 www.example.org any >dig.out.3.${n} || ret=1
 refused dig.out.3.${n} || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
@@ -1072,10 +1133,10 @@ ret=0
 # elsewhere; an ANY query for a name below that delegation could only
 # be answered by recursing, so it is refused when recursion is
 # requested...
-dig_with_opts +notcp +rec @10.53.0.7 foo.bar.sub.tld1 any >dig.out.1.${n} || ret=1
+dig_with_opts +tcp +rec @10.53.0.7 foo.bar.sub.tld1 any >dig.out.1.${n} || ret=1
 refused dig.out.1.${n} || ret=1
 # ...and answered with the referral when it is not
-dig_with_opts +notcp +norec @10.53.0.7 foo.bar.sub.tld1 any >dig.out.2.${n} || ret=1
+dig_with_opts +tcp +norec @10.53.0.7 foo.bar.sub.tld1 any >dig.out.2.${n} || ret=1
 grep "status: NOERROR" dig.out.2.${n} >/dev/null || ret=1
 grep "ANSWER: 0," dig.out.2.${n} >/dev/null || ret=1
 grep "^bar\.sub\.tld1\..*IN.NS" dig.out.2.${n} >/dev/null || ret=1

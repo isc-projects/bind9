@@ -1100,7 +1100,7 @@ if [ -x "$MDIG" ]; then
     n=$((n + 1))
     echo_i "check mdig +yaml output ($n)"
     ret=0
-    mdig_with_opts +yaml @10.53.0.2 -t any ns2.example >dig.out.test$n || ret=1
+    mdig_with_opts +tcp +yaml @10.53.0.2 -t any ns2.example >dig.out.test$n || ret=1
     value=$($PYTHON yamlget.py dig.out.test$n 0 message response_message_data status || ret=1)
     [ "$value" = "NOERROR" ] || ret=1
     value=$($PYTHON yamlget.py dig.out.test$n 0 message response_message_data QUESTION_SECTION 0 || ret=1)
