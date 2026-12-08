@@ -311,6 +311,10 @@ check_forward(const cfg_obj_t *config, const cfg_obj_t *options,
 	if (forwarders != NULL && global != NULL) {
 		const char *file = cfg_obj_file(global);
 		unsigned int line = cfg_obj_line(global);
+
+		if (file == NULL) {
+			file = "<unknown file>";
+		}
 		cfg_obj_log(forwarders, ISC_LOG_ERROR,
 			    "forwarders declared in root zone and "
 			    "in general configuration: %s:%u",
@@ -3288,8 +3292,12 @@ check_one_plugin(const cfg_obj_t *config, const cfg_obj_t *obj,
 		return result;
 	}
 
-	result = ns_plugin_check(full_path, parameters, config,
-				 cfg_obj_file(obj), cfg_obj_line(obj),
+	const char *file = cfg_obj_file(obj);
+	unsigned int line = cfg_obj_line(obj);
+	if (file == NULL) {
+		file = "<unknown file>";
+	}
+	result = ns_plugin_check(full_path, parameters, config, file, line,
 				 data->mctx, data->aclctx, data->ctx);
 	if (result != ISC_R_SUCCESS) {
 		cfg_obj_log(obj, ISC_LOG_ERROR, "%s: plugin check failed: %s",
@@ -4581,9 +4589,11 @@ fileexist(const cfg_obj_t *obj, const dns_name_t *zonename,
 
 		const char *file = cfg_obj_file(symvalue.as_cpointer);
 		unsigned int line = cfg_obj_line(symvalue.as_cpointer);
+		if (file == NULL) {
+			file = "<unknown file>";
+		}
 		cfg_obj_log(obj, ISC_LOG_ERROR,
-			    "writeable file '%s': already in use: "
-			    "%s:%u",
+			    "writeable file '%s': already in use: %s:%u",
 			    cfg_obj_asstring(obj), file, line);
 		return ISC_R_EXISTS;
 	} else if (found_read_only) {
@@ -4653,6 +4663,9 @@ keydirexist(const cfg_obj_t *zcfg, const char *optname, dns_name_t *zname,
 			return ISC_R_SUCCESS;
 		}
 
+		if (file == NULL) {
+			file = "<unknown file>";
+		}
 		cfg_obj_log(zcfg, ISC_LOG_ERROR,
 			    "%s '%s' already in use by zone %s with "
 			    "policy %s: %s:%u",
@@ -6554,6 +6567,9 @@ isccfg_check_namedconf(const cfg_obj_t *config, unsigned int flags,
 					      ISC_R_SUCCESS);
 				file = cfg_obj_file(symvalue.as_cpointer);
 				line = cfg_obj_line(symvalue.as_cpointer);
+				if (file == NULL) {
+					file = "<unknown file>";
+				}
 				cfg_obj_log(view, ISC_LOG_ERROR,
 					    "view '%s': already exists "
 					    "previous definition: %s:%u",
