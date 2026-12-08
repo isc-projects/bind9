@@ -738,6 +738,13 @@ applicable.
 
 ### <a name="shstyle"></a>Bourne Shell
 
+New system tests must be written in Python for pytest.  New tests written
+in shell are not accepted.  The rules below are for the shell scripts that
+exist.
+
+Shell scripts are formatted with `shfmt -i 2 -ci -bn`, and the CI checks
+that.
+
 Shell scripts must be as portable as possible and should therefore conform
 strictly to POSIX standards.  Shell extensions such as those introduced in
 Bash should be avoided.  Some pitfalls to avoid:
