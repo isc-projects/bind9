@@ -33,12 +33,19 @@ is to compile with no warnings.
 
 #### Automatic style enforcement
 
-All code merged into BIND 9 is checked first with the most recent
-stable version of clang-format, using the settings defined in the files
-.clang-format and .clang-format.headers at the top of the source tree.
-It can reformat code as needed to follow most of the style guidelines
-described below, except in cases where human judgment is required,
-such as choice of variable names.
+The layout of the C code is defined by the `.clang-format` and
+`.clang-format.headers` files at the top of the source tree, and this
+document does not repeat it.  That covers indentation, line length, line
+breaks, spaces, the order of `#include` lines, and the placement and the
+presence of braces.
+
+Every commit must be formatted with `clang-format`, or with
+`git-clang-format`, which formats only the changed lines.  Use the
+`clang-format` version that the CI uses (`CLANG_VERSION` in
+`.gitlab-ci.yml`), because the output differs between versions.  The CI
+fails when `clang-format` would change any C file.
+
+The guidelines below cover what `clang-format` cannot decide.
 
 #### Copyright Notices
 
@@ -68,58 +75,16 @@ identifiers used in the BIND 9 are explained in the section License identifiers
 and have been retrieved from the official SPDX license list at
 https://spdx.org/licenses/ along with the license texts.
 
-#### Indentation
-
-Use tabs for indentation.  Spaces before statements are only allowed when
-needed to line up a continued expression.  In the following example, spaces
-used for indentation are indicated with `"_"`:
-
-        if (i == 0) {
-                printf("this is going to be %s very long %s statement\\n",
-                _______"a", "printf");
-        }
-
-Text editors should be configured with tab-stop set to 8 characters, and
-tabs should not be expanded to into spaces.  The following `vim` settings
-conform well to BIND 9 C style:
-
-        set showmatch
-        set showmode
-        set autoindent
-        set expandtab
-
-        filetype plugin on
-        let c_syntax_for_h = 1
-        autocmd FileType c,cc,cpp set cindent
-        autocmd FileType c,cc,cpp set cino=(0:0l1
-        autocmd FileType c,cc,cpp set fo=rotcq
-        autocmd FileType c,cc,cpp set noexpandtab ts=8
-        autocmd FileType python set ts=4 sw=4
-
-        filetype indent on
-
 #### Vertical Whitespace
 
 Vertical whitespace is encouraged for improved code legibility: closely
 related statements should be grouped, and then the groups separated with a
-single empty line.  There should never be two or more empty lines adjacent
-to one another.
+single empty line.
 
 #### Line Length
 
-Lines should be no longer than 80 characters, even if it requires violating
-indentation rules to make them fit.  Since C11 is assumed, the best way to
-deal with strings that extend past column 80 is to break them into two or
-more sections separated from each other by a newline and indentation:
-
-                                        puts("This string got very far to the "
-                                             "right and wrapped.  ANSI "
-                                             "catenation rules will turn this "
-                                             "into one long string.");
-
-The rule for string formatting can be violated in cases where breaking
-the string prevents ability to lookup the string using grep.  Also please
-bear in mind that if you are too deeply nested, the code needs refactoring
+`clang-format` breaks lines and string literals at 80 columns.  If the
+code does not fit because it is too deeply nested, it needs refactoring
 and not more line breaks.
 
 #### Comments
@@ -130,8 +95,7 @@ usually in the header file below the function prototype; comments
 describing static functions are above the function declaration.
 
 Comments may be single-line or multi-line.  A single-line comment should be
-at the end of the line if there is other text on the line, and should start
-in the same column as other nearby end-of-line comments.  The comment
+at the end of the line if there is other text on the line.  The comment
 should be at the same indentation level as the code it is referring to.
 
 Multi-line comments should start with `"/*"` on a line by itself.
@@ -146,10 +110,9 @@ Good:
          * Private variables.
          */
 
-        static int	a	       /* Description of 'a'. */
-        static int	b	       /* Description of 'b'. */
-        static char *	c	       /* Description of 'c'. */
-
+        static int a;   /* Description of 'a'. */
+        static int b;   /* Description of 'b'. */
+        static char *c; /* Description of 'c'. */
 
 The following macros should be used where appropriate:
 
@@ -248,34 +211,15 @@ they are needed, they should be used with `#ifdef` and controlled by
 
 #### Statements
 
-There should be at most one statement per line.  The comma operator should
-not be used to form compound statements.
+The comma operator should not be used to form compound statements.
 
 Bad:
 
-        if (i > 0) {
-                printf("yes\\n"); i = 0; j = 0;
-                x = 4, y *= 2;
-        }
+        x = 4, y *= 2;
 
 #### Functions
 
 The use of ANSI C function prototypes is required.
-
-The return type of the function should be listed on a line by itself when
-specifying the implementation of the function.  The opening curly brace
-should occur on the same line as the argument list:
-
-        static void
-        func1(int i) {
-                /* whatever */
-        }
-
-        int
-        func2(int first_argument, int next_argument,
-              int last_argument) {
-                /* whatever */
-        }
 
 An unused function argument is marked with `ISC_ATTR_UNUSED` in the
 argument list.  The `UNUSED()` macro must not be used in new code.
@@ -305,67 +249,10 @@ with its value:
 A `REQUIRE()` on a value derived from an argument follows the declaration
 of that value.
 
-#### Curly Braces
+#### The sizeof Operator
 
-Curly Braces do not get their own indentation.
-
-An opening brace does not start a new line.  The statements enclosed by the
-braces should not be on the same line as the opening or closing brace.  A
-closing brace should be the only thing on the line, unless it's part of an
-else clause.
-
-If a controlling statement (e.g., `if`, `while`, or `for`) or a function
-header at the start of a block of code is all on one line, then the opening
-brace should at the end of that line. If the controlling statement occupies
-multiple lines, then the opening brace should be on the next line by itself.
-
-Historically, when a controlling statement such as `if` or `else` had
-only a single action associated with it, then BIND style specified that
-no bracing was to used around that action.  This has been revised: in
-newly added code, braces are now preferred around all control statement
-code blocks.  Note that legacy code has not yet been updated to adhere to
-this.
-
-Good:
-
-        static void
-        f(int i) {
-               if (i > 0) {
-                       printf("yes\\n");
-                       i = 0;
-               } else {
-                       printf("no\\n");
-               }
-       }
-
-Bad:
-
-        void f(int i)
-         {
-           if(i<0){i=0;printf("was negative\\n");}
-           if (i == 0)
-               printf("no\\n");
-           if (i > 0)
-             {
-               printf("yes\\n");
-               i = 0;
-             }}
-
-#### Spaces
-
-* DO put a space between operators like `=`, `+`, `==`, etc.
-* DO put a space after `,`.
-* DO put a space after `;` in a `for` statement.
-* DO put spaces after C reserved words such as `if`, `for`, `while`, and `do`.
-* DO put a space between `return` and the return value, if any.
-* Do NOT put a space between a variable or function name and `(` or `[`.
-* Do NOT put a space after the `sizeof` operator name, and DO parenthesize its argument: `malloc(4 * sizeof(long))`.
-* Do NOT put a space immediately after a `(` or immediately before a `)`, unless it improves readability.  The same goes for `[` and `]`.
-* Do NOT put a space before `++` or `--` when used in post-increment/ decrement mode, or after them when used in pre-increment/decrement mode.
-* Do NOT put a space before `;` when terminating a statement or in a `for` statement.
-* Do NOT put a space after `*` when used to dereference a pointer, or on either side of `->`.
-* Do NOT put a space after `~`.
-* The `|` operator may either have a space on both sides or it may have no spaces, depending on readability.  Either way, if the `|` operator is used more than once in a statement, then the spacing must be consistent.
+The argument of `sizeof` is always parenthesized: `sizeof(*foo)`, not
+`sizeof *foo`.
 
 #### Return Values
 
@@ -386,7 +273,7 @@ avoided.
 Good:
 
         os_result_t result;
-        os_descriptor_t	s;
+        os_descriptor_t s;
 
         result = os_socket_create(AF_INET, SOCK_STREAM, 0, &s);
         if (result != OS_R_SUCCESS) {
@@ -448,26 +335,26 @@ Good:
 
         /* Test if flag set. */
         if ((flags & FOO) != 0) {
-
+                /* Do something. */
         }
         /* Test if flag clear. */
         if ((flags & BAR) == 0) {
-
+                /* Do something. */
         }
         /* Test if both flags set. */
-        if ((flags & (FOO|BAR)) == (FOO|BAR)) {
-
+        if ((flags & (FOO | BAR)) == (FOO | BAR)) {
+                /* Do something. */
         }
 
 Bad:
 
         /* Test if flag set. */
         if (flags & FOO) {
-
+                /* Do something. */
         }
         /* Test if flag clear. */
-        if (! (flags & BAR)) {
-
+        if (!(flags & BAR)) {
+                /* Do something. */
         }
 
 #### Testing for Zero or Non-zero
@@ -529,20 +416,13 @@ what value to pass as a parameter to a function, such as frequently happens
 with printf, and also when a simple (non-compound) value is being used in
 assignment or as part of a calculation.
 
-If a statement containing a ternary operator spills over more than one
-line, put the `?` and `:` at the beginning of the following lines with two
-additional spaces of indent.
-
 Using the ternary operator to specify a return value is very rarely
 permissible, and never when returning result codes.
 
 Good:
 
-        printf("%c is%s a number.\\n", c, isdigit(c) ? "" : " NOT");
+        printf("%c is%s a number.\n", c, isdigit(c) ? "" : " NOT");
         l = (l1 < l2) ? l1 : l2;
-        s = (a_very_long_variable < an_even_longer_variable)
-              ? "true"
-              : "false";
         if (gp.length + (go < 16384 ? 2 : 3) >= name->length) {
                 /* whatever */
         }
@@ -590,43 +470,54 @@ Always use minimal scopes for the variables, e.g. use block scope instead of
 local scope whenever possible.
 
 Bad:
+
         void
-        foo() {
+        foo(void) {
                 size_t i;
-                [...];
-                for (i = 0; i < 10; i++);
-                [...]
+                /* ... */
+                for (i = 0; i < 10; i++) {
+                        /* ... */
+                }
+                /* ... */
         }
 
 Good:
+
         void
-        foo() {
-                [...];
-                for (size_t i = 0; i < 10; i++);
-                [...]
+        foo(void) {
+                /* ... */
+                for (size_t i = 0; i < 10; i++) {
+                        /* ... */
+                }
+                /* ... */
         }
 
 Bad:
+
         void
-        foo() {
+        foo(void) {
                 size_t j = 0;
-                [...] /* j not used here */
+                /* j is not used here. */
                 if (true) {
-                        while (j < 10) ++j;
+                        while (j < 10) {
+                                ++j;
+                        }
                 }
-                [...] /* j not used here */
-                return 0;
+                /* j is not used here. */
         }
 
 Good:
+
         void
-        foo() {
-                [...]
+        foo(void) {
+                /* ... */
                 if (true) {
                         size_t j = 0;
-                        while (j < 10) ++j;
+                        while (j < 10) {
+                                ++j;
+                        }
                 }
-                [...]
+                /* ... */
         }
 
 Integrating cppcheck with editor of your choice (f.e. flycheck with emacs) could
@@ -637,15 +528,18 @@ be a great help in identifying places where variable scopes can be reduced.
 Static initializers should be used instead of memset.
 
 Good:
+
         char array[10] = { 0 };
 
 Bad:
+
         char array[10];
         memset(array, 0, sizeof(array));
 
 Designated initializers should be used to initialize structures.
 
 Good:
+
         struct example {
                 int foo;
                 int bar;
@@ -655,6 +549,7 @@ Good:
         struct example x = { .foo = -1 };
 
 Bad:
+
         struct example {
                 int foo;
                 int bar;
@@ -668,6 +563,7 @@ Bad:
         x.baz = 0;
 
 Good:
+
         struct example {
                 int foo;
                 int bar;
@@ -679,6 +575,7 @@ Good:
         *x = (struct example){ .foo = -1 };
 
 Bad:
+
         struct example {
                 int foo;
                 int bar;
