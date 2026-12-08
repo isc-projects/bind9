@@ -7778,6 +7778,7 @@ query_respond(query_ctx_t *qctx) {
 	INSIST(qctx->client->query.dns64_aaaaok == NULL);
 
 	if (qctx->qtype == dns_rdatatype_aaaa &&
+	    qctx->client->query.qtype == dns_rdatatype_aaaa &&
 	    qctx->client->message->rdclass == dns_rdataclass_in &&
 	    !ISC_LIST_EMPTY(qctx->view->dns64) && !qctx->dns64_exclude &&
 	    qctx->client->query.dns64_aaaa == NULL &&
@@ -8671,6 +8672,7 @@ query_nodata(query_ctx_t *qctx, isc_result_t res) {
 	} else if ((result == DNS_R_NXRRSET || result == DNS_R_NCACHENXRRSET) &&
 		   !ISC_LIST_EMPTY(qctx->view->dns64) && !qctx->nxrewrite &&
 		   !qctx->redirected &&
+		   qctx->client->query.qtype == dns_rdatatype_aaaa &&
 		   qctx->client->message->rdclass == dns_rdataclass_in &&
 		   qctx->qtype == dns_rdatatype_aaaa)
 	{
