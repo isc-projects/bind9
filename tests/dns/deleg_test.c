@@ -40,6 +40,7 @@ isc_stdtime_now(void) {
 #include <isc/loop.h>
 #include <isc/netaddr.h>
 #include <isc/stdtime.h>
+#include <isc/util.h>
 
 #include <dns/callbacks.h>
 #include <dns/deleg.h>

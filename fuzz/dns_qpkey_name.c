@@ -11,7 +11,6 @@
  * information regarding copyright ownership.
  */
 
-#include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

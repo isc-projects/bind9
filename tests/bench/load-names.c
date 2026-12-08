@@ -11,7 +11,6 @@
  * information regarding copyright ownership.
  */
 
-#include <assert.h>
 #include <stdlib.h>
 
 #include <isc/barrier.h>

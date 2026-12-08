@@ -154,44 +154,46 @@
 #define STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 
 #ifdef UNIT_TESTING
-extern void
+#ifdef HAVE_CMOCKA_ASSERT_H
+#include <cmocka_assert.h>
+#else /* HAVE_CMOCKA_ASSERT_H */
+/* Verbatim copy from cmocka_assert.h */
+void
 mock_assert(const int result, const char *const expression,
 	    const char *const file, const int line);
-/*
- *	Allow clang to determine that the following code is not reached
- *	by calling abort() if the condition fails.  The abort() will
- *	never be executed as mock_assert() and _assert_true() longjmp
- *	or exit if the condition is false.
- */
-#define REQUIRE(expression)                                                   \
-	((!(expression))                                                      \
-		 ? (mock_assert(0, #expression, __FILE__, __LINE__), abort()) \
-		 : (void)0)
-#define ENSURE(expression)                                                    \
-	((!(int)(expression))                                                 \
-		 ? (mock_assert(0, #expression, __FILE__, __LINE__), abort()) \
-		 : (void)0)
-#define INSIST(expression)                                                    \
-	((!(expression))                                                      \
-		 ? (mock_assert(0, #expression, __FILE__, __LINE__), abort()) \
-		 : (void)0)
-#define INVARIANT(expression)                                                 \
-	((!(expression))                                                      \
-		 ? (mock_assert(0, #expression, __FILE__, __LINE__), abort()) \
-		 : (void)0)
+#undef assert
+#define assert(expression) \
+	mock_assert(((expression) ? 1 : 0), #expression, __FILE__, __LINE__)
+#endif
+
+#define REQUIRE(e) \
+	((e) ? (void)0 : (mock_assert(0, #e, __FILE__, __LINE__), abort()))
+#define ENSURE(e) \
+	((e) ? (void)0 : (mock_assert(0, #e, __FILE__, __LINE__), abort()))
+#define INSIST(e) \
+	((e) ? (void)0 : (mock_assert(0, #e, __FILE__, __LINE__), abort()))
+#define INVARIANT(e) \
+	((e) ? (void)0 : (mock_assert(0, #e, __FILE__, __LINE__), abort()))
 #define UNREACHABLE() \
 	(mock_assert(0, "unreachable", __FILE__, __LINE__), abort())
+
+/*
+ * Following macros are needed to help scan-build understand the cmocka
+ * assertions.
+ */
 #define _assert_true(c, e, f, l) \
 	((c) ? (void)0 : (_assert_true(0, e, f, l), abort()))
 #define _assert_int_equal(a, b, f, l) \
 	(((a) == (b)) ? (void)0 : (_assert_int_equal(a, b, f, l), abort()))
 #define _assert_int_not_equal(a, b, f, l) \
 	(((a) != (b)) ? (void)0 : (_assert_int_not_equal(a, b, f, l), abort()))
-#else			    /* UNIT_TESTING */
 
+#else /* UNIT_TESTING */
 /*
  * Assertions
  */
+#include <assert.h>
+
 #include <isc/assertions.h> /* Contractual promise. */
 
 /*% Require Assertion */
