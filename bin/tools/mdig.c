@@ -1764,7 +1764,7 @@ dash_option(const char *option, char *next, struct query *query, bool global,
 	switch (opt) {
 	case 'b':
 		GLOBAL();
-		hash = strchr(value, '#');
+		DE_CONST(strchr(value, '#'), hash);
 		if (hash != NULL) {
 			result = parse_uint(&num, hash + 1, MAXPORT,
 					    "port number");
