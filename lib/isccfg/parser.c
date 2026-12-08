@@ -4130,7 +4130,7 @@ const char *
 cfg_obj_file(const cfg_obj_t *obj) {
 	REQUIRE(VALID_CFGOBJ(obj));
 
-	return cfg_obj_asstring(obj->file);
+	return obj->file == NULL ? NULL : cfg_obj_asstring(obj->file);
 }
 
 unsigned int
