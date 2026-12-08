@@ -48,7 +48,7 @@ EOF
     }
 
     # Weak verification that TKEY response is signed.
-    grep -q "flags: qr; QUESTION: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1" nsupdate.out${num} || {
+    grep -q "flags: qr; QUESTION: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1$" nsupdate.out${num} || {
 	echo_i "bad tkey response (not tsig signed)"
 	return 1
     }
