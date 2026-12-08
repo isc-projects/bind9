@@ -11,7 +11,6 @@
  * information regarding copyright ownership.
  */
 
-#include <assert.h>
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
@@ -27,6 +26,7 @@
 #include <isc/magic.h>
 #include <isc/mem.h>
 #include <isc/tid.h>
+#include <isc/util.h>
 
 #define HISTO_MAGIC	    ISC_MAGIC('H', 's', 't', 'o')
 #define HISTO_VALID(p)	    ISC_MAGIC_VALID(p, HISTO_MAGIC)

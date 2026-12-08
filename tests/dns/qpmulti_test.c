@@ -11,7 +11,6 @@
  * information regarding copyright ownership.
  */
 
-#include <assert.h>
 #include <inttypes.h>
 #include <sched.h> /* IWYU pragma: keep */
 #include <setjmp.h>

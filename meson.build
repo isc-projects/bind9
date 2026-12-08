@@ -1083,9 +1083,16 @@ endif
 cmocka_dep = null_dep
 
 if cmocka_opt.allowed()
-    cmocka_dep = dependency('cmocka', version: '>=1.1.3', required: cmocka_opt.enabled())
+    cmocka_dep = dependency(
+        'cmocka',
+        version: ['>=1.1.3', '!=2.0.3', '!=2.0.4'],
+        required: cmocka_opt.enabled(),
+    )
     if cmocka_dep.found()
         config.set('HAVE_CMOCKA', 1)
+        if cc.has_header('cmocka_assert.h', dependencies: cmocka_dep)
+            config.set('HAVE_CMOCKA_ASSERT_H', 1)
+        endif
     endif
 endif
 
