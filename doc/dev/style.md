@@ -752,17 +752,17 @@ Shell scripts must be as portable as possible and should therefore conform
 strictly to POSIX standards.  Shell extensions such as those introduced in
 Bash should be avoided.  Some pitfalls to avoid:
 
-* To capture the output of a command, use `` `backquotes` `` rather than
-  `$(parentheses)`
-* For arithmetical computation, use `` `expr {expression}` ``, not
-  `$((expression))`
-* To test string length use `` `expr $string : ".*"` `` rather than ``
+* To capture the output of a command, use `$(command)` rather than
+  `` `backquotes` ``
+* For arithmetical computation, use `$((expression))`, not
+  `` `expr {expression}` ``
+* To test string length use `${#string}` rather than ``
   `expr length $string` ``
 * To test for the presence of a string in a file without printing anything
   to stdout, use `"grep string filename > /dev/null 2>&1"`, rather than
   `"grep -q string filename"`.
 * To test for file existence use `"test -f"` rather than `"test -e"`
-* Don't use newline (`\\n`) when calling `echo`. Either use another `echo`
+* Don't use newline (`\n`) when calling `echo`. Either use another `echo`
   statement, or use `"cat << EOF"`.
 * To set a variable from outside awk, use `"awk '{...}' var=value"` rather
   than `"awk -vvar=value '{...}'"`
