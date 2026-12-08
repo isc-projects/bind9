@@ -474,7 +474,7 @@ memory context is freed before all references have been cleaned up.
                 foo->magic = ISC_FOO_MAGIC;
 
                 *foop = foo;
-                return (ISC_R_SUCCESS);
+                return ISC_R_SUCCESS;
         }
 
 When finished with a memory context, detach it with `isc_mem_detach()`.
@@ -554,7 +554,7 @@ an `ISC_LINK` as one of its members:
 When creating an instance of this structure, initialize the link:
 
         isc_result_t
-        isc_foo_create(isc_mem_t mctx, isc_foo_t **foop) {
+        isc_foo_create(isc_mem_t *mctx, isc_foo_t **foop) {
                 REQUIRE(foop != NULL && *foop == NULL);
 
                 isc_foo_t *foo = isc_mem_get(mctx, sizeof(*foo));
@@ -565,7 +565,7 @@ When creating an instance of this structure, initialize the link:
 
                 foo->magic = ISC_FOO_MAGIC;
                 *foop = foo;
-                return (ISC_R_SUCCESS);
+                return ISC_R_SUCCESS;
         }
 
 To make a list of these elements, first create a list variable
