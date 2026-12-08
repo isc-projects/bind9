@@ -22,9 +22,11 @@ Style guidelines for each of these are below.
 
 #### Compiler
 
-A C11 compiler, library with C11 extensions and POSIX:2001 are assumed.  Feel
-free to use any C11 feature, but make sure to provide compatibility shims for
-all supported platforms that don't support all of the C11 features.
+A C11 compiler and a POSIX-compliant system are assumed; the required C11
+features are listed in `doc/arm/platforms.inc.rst`.  The code is compiled as
+GNU C11 (`-std=gnu11` with `_GNU_SOURCE`).  Feel free to use any C11 feature.
+A feature of a newer C standard needs a fallback for the compilers that do
+not have it, as `<isc/attributes.h>` provides for the C23 attributes.
 
 #### Warnings
 
@@ -70,10 +72,11 @@ Workgroup at the Linux Foundation and have been agreed on by partners throughout
 the industry, tool vendors, and legal teams. For further information see
 https://spdx.org/
 
-The BIND 9 requires the precise SPDX identifier in all source files. The valid
-identifiers used in the BIND 9 are explained in the section License identifiers
-and have been retrieved from the official SPDX license list at
-https://spdx.org/licenses/ along with the license texts.
+BIND 9 requires the precise SPDX identifier in all source files.  The texts
+of the licenses used in BIND 9 are in the `LICENSES` directory; they have been
+retrieved from the official SPDX license list at https://spdx.org/licenses/.
+Files without a license header are covered by `REUSE.toml`, and the CI
+checks the tree with `reuse lint`.
 
 #### Vertical Whitespace
 
@@ -143,67 +146,54 @@ within a library but not for public use, are kept in the source tree at the
 same level as their related C files, and often have `"_p"` in their names,
 e.g. `lib/isc/mem_p.h`.
 
+A header file has this structure:
+
         /*
-         * Copyright (C) 2016  Internet Systems Consortium, Inc. ("ISC")
+         * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
+         *
+         * SPDX-License-Identifier: MPL-2.0
          *
          * This Source Code Form is subject to the terms of the Mozilla Public
          * License, v. 2.0. If a copy of the MPL was not distributed with this
          * file, you can obtain one at https://mozilla.org/MPL/2.0/.
+         *
+         * See the COPYRIGHT file distributed with this work for additional
+         * information regarding copyright ownership.
          */
 
         #pragma once
 
-        /*****
-         ***** Module Info
-         *****/
-
-        /*
-         * (Module name here.)
-         *
+        /*! \file isc/foo.h
+         * \brief
          * (One line description here.)
          *
-         * (Extended description and notes here.)
-         *
-         * MP:
-         *	(Information about multiprocessing considerations
-         *	here, e.g. locking requirements.)
-         *
-         * Reliability:
-         *	(Any reliability concerns should be mentioned here.)
-         *
-         * Resources:
-         *	(A rough guide to how resources are used by this module.)
-         *
-         * Security:
-         *	(Any security issues are discussed here.)
-         *
-         * Standards:
-         *	(Any standards relevant to the module are listed here.)
+         * (Extended description and notes here: locking requirements,
+         * resource use, security considerations, relevant standards.)
          */
-
-        /***
-         *** Imports
-         ***/
 
         /* #includes here. */
 
-        /***
-         *** Types
-         ***/
-
         /* (Type definitions here.) */
 
-        /***
-         *** Functions
-         ***/
-        /* (Function declarations here, with full prototypes.) */
+        isc_result_t
+        isc_foo_create(isc_mem_t *mctx, isc_foo_t **foop);
+        /*%<
+         * (Description of the function here.)
+         *
+         * Requires:
+         *\li   'mctx' to be a valid memory context.
+         *\li   'foop' to point to a NULL pointer.
+         *
+         * Returns:
+         *\li   #ISC_R_SUCCESS
+         */
 
 #### Including Interfaces (.h files)
 
 Try to include only necessary files, not everything under the sun.
 Operating-system-specific files should not be included by most modules; if
 they are needed, they should be used with `#ifdef` and controlled by
-`configure`.
+a check in `meson.build`.
 
 #### Statements
 
@@ -255,11 +245,11 @@ The argument of `sizeof` is always parenthesized: `sizeof(*foo)`, not
 If a function returns a value, it should be cast to `(void)` if you don't
 care what the value is, except for `printf` and its variants, `fputc`,
 `fwrite` (when writing text), `fflush`, `memmove`, `memset`, `strcpy`,
-`strncpy`, and `strcat`.
+and `strncpy`.
 
 Certain functions will return values or not depending on the operating
-system or even compiler flags; these include `openlog` and `srandom`.  The
-return value of these should not be used nor cast to `(void)`.
+system or even compiler flags; these include `openlog`.  The return value
+of these should not be used nor cast to `(void)`.
 
 All error conditions must be handled.
 
@@ -587,8 +577,8 @@ provided by the library, should use names of the form
 Structures which are `typedef`'d generally have the name of the typedef
 sans the final `_t`:
 
-        typedef struct dns_rbtnode dns_rbtnode_t;
-        struct dns_rbtnode {
+        typedef struct dns_adb dns_adb_t;
+        struct dns_adb {
                 /* ... members ... */
         }
 
@@ -609,11 +599,11 @@ The `{module}` and `{what}` segments of the name do not have underscores
 separating natural word elements, as demonstrated in
 `isc_commandline_argument` and `dns_name_setbuffer` above.  The `{module}`
 part is usually the same as the basename of the source file, but sometimes
-other `{module}` interfaces appear within one file, such as `dns_label_*`
-interfaces in `lib/dns/name.c`.  But generally, the file name must be
-the same as some module interface provided by the file; e.g., `dns_rbt_*`
-interfaces would not be declared in a file named redblack.c (in lieu of any
-other `dns_redblack_*` interfaces in the file).
+other `{module}` interfaces appear within one file, such as `dns_qpmulti_*`
+interfaces in `lib/dns/qp.c`.  But generally, the file name must be
+the same as some module interface provided by the file; e.g., `dns_qp_*`
+interfaces would not be declared in a file named trie.c (in lieu of any
+other `dns_trie_*` interfaces in the file).
 
 The one notable exception to this naming rule is the interfaces provided by
 `<isc/util.h>`.  There's a large caveat associated with the public
@@ -628,18 +618,19 @@ described for the public interfaces, except `{library}` and `{module}` are
 separated by a double-underscore.  This indicates that the name is
 internal, its API is not as formal as the public API, and thus it might
 change without any sort of notice.  Examples of this usage include
-`dns__zone_loadpending()` and `isc__mem_printallactive()`.
+`dns__zone_loadpending()` and `isc__mem_checkdestroyed()`.
 
 In some cases, a public interface is instantiated by a private back-end
 implementation.  The private interface implementations are typically
 static functions that are pointed to by "method" tables.  For example,
 the `dns_db` interface is implemented in several places, including
-`lib/dns/rbtdb.c` (the red-black tree database used for internal storage of
-zones and cache data) and `lib/dns/sdlz.c` (an interface to DLZ modules).
+`lib/dns/qpzone.c` (the database for zones), `lib/dns/qpcache.c` (the
+database for the cache) and `lib/dns/sdlz.c` (an interface to DLZ modules).
 An object of type `dns_dbmethods_t` is created for each of these,
 containing function pointers to the local implementations of each of the
 `dns_db` API functions.  The `dns_db_findnode()` function is provided by
-static functions called `findnode()` in each file, and so on.
+the static functions `qpzone_findnode()`, `qpcache_findnode()` and
+`findnode()` in these files, and so on.
 
 #### Initialization
 
@@ -661,24 +652,23 @@ always return the same values on success, and set the same `errno` codes
 on failure?
 
 If there is a chance the library call may not be completely portable,
-edit `configure.in` to check for it on the local system and only call
-it from within a suitable `#ifdef`.  If the function is nonoptional,
-it may be necessary to add your own implementation of it (or copy one
-from a source with a BSD-compatible license).
+add a check for it to `meson.build` and only call it from within a
+suitable `#ifdef`.  If the function is nonoptional, it may be necessary
+to add your own implementation of it (or copy one from a source with a
+BSD-compatible license).
 
 BIND provides portable internal versions of many common library calls.
 Some are designed to ensure that library calls have standardized
 [ISC result codes](dev.md#results) instead of using potentially
-nonwportable `errno` values; these include the file operations
-in `isc_file` and `isc_stdio`.  Others simply provide needed functions on platforms that don't
-have them: for example, `isc_string_strlcpy()`  is an implementation
-of the BSD-specific `strlcpy()` function.  On Linux and systems
-without a `strlcpy()` function, it is `#define`d to `isc_string_strlcpy()`
+non-portable `errno` values; these include the file operations in
+`isc_file` and `isc_stdio`.  Others simply provide needed functions on
+platforms that don't have them: for example, `<isc/string.h>` declares
+the BSD functions `strlcpy()` and `strlcat()`, and `lib/isc/string.c`
+implements them, on systems whose C library lacks them.
 
 #### Some notes on standard functions
 
 * Always use `memmove()` rather than `memcpy()`.
-* If using `snprintf()` in a source file, be sure it includes `<isc/print.h>`
 
 #### Log messages
 
@@ -706,14 +696,15 @@ program's inputs or operation.
 
 ### <a name="pystyle"></a>Python
 
-Python is NOT required for building, installing, or using the BIND 9
-name server. However, BIND 9 may use it for its system test
-environment, and in some cases for generating source or documentation
-files which are then committed to to the git repository.
+Python is NOT required for using the BIND 9 name server.  The build
+system (Meson), the system tests and the documentation build use it, and
+in some cases it generates source or documentation files which are then
+committed to the git repository.
 
-For Python coding, we enforce a common codestyle using the tool
-[black](https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html)
-There are also a few other requirements:
+Python code is formatted with
+[black](https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html).
+The CI also checks it with `pylint`, `ruff` and `vulture`, and the system
+test framework with `mypy`.  There are also a few other requirements:
 
 * The `__init__()` method should always be the first one declared in a
   class definition, like so:
@@ -725,7 +716,6 @@ There are also a few other requirements:
             # other functions may follow
             def bar(self):
                 ...
-                Close all file and socket objects
 
 * All Python standard library objects that have an underlying file
   descriptor (fd) should be closed explicitly using the `.close()` method.
@@ -738,10 +728,10 @@ There are also a few other requirements:
 
 ### <a name="plstyle"></a>Perl
 
-Like Python, Perl is NOT required for building, installing, or using
-the BIND 9 name server.
+Perl is NOT required for building, installing, or using the BIND 9 name
+server.  A few test and utility scripts still use it.
 
-Perl 5 is assumed; Perl scripts do not need to work in Perl 4.
+Perl 5 is assumed.
 
 Perl source code should follow the conventions for C source code where
 applicable.
@@ -771,6 +761,9 @@ Bash should be avoided.  Some pitfalls to avoid:
   unpredictable behaviour when using `fprintf(stderr, ...)`
 
 ### <a name="mesonstyle"></a>Meson
+
+The `meson.build` files are formatted with `muon fmt`.  The CI checks
+that, and it also runs `muon analyze` on them.
 
 Dependencies are grouped with the following order:
 
