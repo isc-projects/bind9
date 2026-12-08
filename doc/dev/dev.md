@@ -43,7 +43,7 @@ The code review process is a dialog between the original author and the
 reviewer.  Code inspection, including documentation and tests, is part of
 this.  Compiling and running the resulting code should be done in most
 cases, even for trivial changes, to ensure that it works as intended. In
-particular, all checks in the CI pipeline must pass run for every modification
+particular, all checks in the CI pipeline must pass for every modification
 so that unexpected side-effects are identified.
 
 When a problem or concern is found by the reviewer, these comments are
@@ -142,44 +142,45 @@ good start when preparing the merge request for the review.
 
 #### <a name="systest"></a> System tests
 
-If you want to run the system tests locally, please refer to [BIND9 System Test
-Framework](bin/tests/system/README.md) for information about running and writing
-system tests.
+If you want to run the system tests locally, please refer to
+[BIND9 System Test Framework](../../bin/tests/system/README.md) for
+information about running and writing system tests.
 
 #### <a name="unittest"></a> Building unit tests
 
 BIND uses the cmocka unit testing framework.
 
-To build BIND with unit tests, run `configure` with the `--with-cmocka`
-option.  This requires cmocka >= 1.0.0 to be installed in the system.
+The unit tests are built when cmocka >= 1.1.3 is installed in the system.
+To make the build require it, run `meson setup` with the `-Dcmocka=enabled`
+option.
 
 #### Running unit tests
 
-Unit tests are stored in `/tests` subdirectories under the libraries
-they test.  For example, the unit tests for libisc are in `lib/isc/tests`.
+Unit tests are stored in the `tests` directory, in a subdirectory for each
+library.  For example, the unit tests for libisc are in `tests/isc`.
 Particular test sets are called `{module}_test.c`, where {module} is
-usually the name of the module being tested; `rbt_test.c` tests functions
-in `rbt.c`.  (There are exceptions to this rule, though; for instance,
-`hash_test.c` tests hash functions that are implemented in several
-different files in `lib/isc`.)
+usually the name of the module being tested; `name_test.c` tests functions
+in `name.c`.  (There are exceptions to this rule, though.)
 
-When BIND is built with unit tests, they will be run as part of
-`make` `check`.  But if you want to run *only* the unit tests:
+To run all the unit tests:
 
-        $ make unit
+        $ meson test -C build --suite cmocka
 
 You can also run the unit tests for only one library:
 
-        $ cd lib/isc/tests (or lib/dns/tests)
-        $ make unit
+        $ meson test -C build --suite isc
 
-Or run a particular test case (in the following example, the isc_sha512
+Or only one test set:
+
+        $ meson test -C build hash
+
+Or run a particular test case (in the following example, the isc_hash32
 test case in the hash unit test).  This has the advantage that you can see
 whatever output the unit test emits, whereas in the other modes, output is
 redirected:
 
-        $ cd lib/isc/tests
-        $ ./hash_test isc_sha512
+        $ cd tests/isc
+        $ ../../build/tests/isc/hash -t isc_hash32
 
 #### Writing unit tests
 
@@ -194,30 +195,37 @@ libraries.
 #### <a name="layout"></a> Source tree layout
 
 * `bind9/bin`: binaries
-    * `bind9/bin/named`: source code for the `named` binary; includes server configuration, interface manager, client manager, and high-level processing logic for query, update, and xfer.
+    * `bind9/bin/named`: source code for the `named` binary; includes server
+      configuration, the control channel and the statistics channel.
     * `bind9/bin/dnssec`: DNSSEC-related tools written in C:
       `dnssec-keygen`, `dnssec-signzone`, `dnssec-settime`,
       `dnssec-revoke`, `dnssec-keyfromlabel`, `dnssec-dsfromkey`,
-      `dnssec-verify` (BIND 9.9+)
+      `dnssec-verify`, `dnssec-cds`, `dnssec-importkey`, `dnssec-ksr`
     * `bind9/bin/rndc`: `rndc` binary
     * `bind9/bin/dig`: `dig`, `host`, and `nslookup`
     * `bind9/bin/delv`: `delv`
+    * `bind9/bin/nsupdate`: `nsupdate`
     * `bind9/bin/check`: `named-checkconf` and `named-checkzone`
     * `bind9/bin/confgen`: `rndc-confgen`, `ddns-confgen`, and
-      `tsig-keygen` (BIND 9.9+)
+      `tsig-keygen`
     * `bind9/bin/tools`: assorted useful tools: `named-journalprint`,
       `named-makejournal`, `nsec3hash`, etc
+    * `bind9/bin/plugins`: plugins for `named`, such as `filter-aaaa`
+    * `bind9/bin/tests/system`: system tests
 * `bind9/lib`: libraries
     * `bind9/lib/isc`: implements basic functionality such as threads,
-      tasks, timers, sockets, memory manager, buffers, and basic data types.
-        * `bind9/lib/isc/tests`: unit tests for libisc
+      event loops, timers, the network manager, memory manager, buffers,
+      and basic data types.
     * `bind9/lib/dns`: implements higher-level DNS functionality:
-      red-black trees, rdatasets, views, zones, ACLs, resolver, validator, etc
-        * `bind9/lib/dns/tests`: unit tests for libdns
+      QP tries, rdatasets, views, zones, ACLs, resolver, validator, etc
+    * `bind9/lib/ns`: implements the name server functionality: client
+      handling, the interface manager, and the processing logic for query,
+      update, and xfer.
     * `bind9/lib/isccfg`: library implementing the `named.conf`
       configuration parser and checker.
     * `bind9/lib/isccc`: library implementing the control channel used
       by `rndc`
+* `bind9/tests`: unit tests, in one subdirectory for each library
 
 #### Namespace
 
@@ -252,15 +260,13 @@ Postconditions can be encoded with `ENSURE` statements.  Within the body of
 a function, `INSIST` is used to assert that a particular expression must be
 true.
 
-Assertions must not have side effects that the function relies upon,
-because assertion checking may be turned off in some environments.
-(This is *not* recommended, however: assertion failures serve the
+Assertions must not have side effects that the function relies upon.
+Assertion checking cannot be turned off: assertion failures serve the
 useful function of ensuring that `named` does not continue running
 in an insane state.  The surfeit of assertions in BIND 9 have made
 it vulnerable over the years to "packets of death" and other
-denial-of-service exploits, but as of this writing - more than 14
-years since the initial release - BIND 9 has never had an arbitrary
-code execution vulnerability.)
+denial-of-service exploits, but not remote code execution
+vulnerabilities in the BIND 9 code.
 
 #### <a name="magic"></a>Magic numbers
 
@@ -276,14 +282,8 @@ Magic numbers should always be the first field in a structure.  They never
 require locking to access.  As to the actual value to be used, something
 mnemonic is good:
 
-        #define TASK_MAGIC                      0x5441534BU     /* TASK. */
-        #define VALID_TASK(t)                   ((t) != NULL && \
-                                                 (t)->magic == TASK_MAGIC)
-
-        #define TASK_MANAGER_MAGIC              0x54534B4DU     /* TSKM. */
-        #define VALID_MANAGER(m)                ((m) != NULL && \
-                                                 (m)->magic ==
-                                                  TASK_MANAGER_MAGIC)
+        #define TIMER_MAGIC    ISC_MAGIC('T', 'I', 'M', 'R')
+        #define VALID_TIMER(t) ISC_MAGIC_VALID(t, TIMER_MAGIC)
 
 Unless the memory cost is critical, most objects should have a magic number.
 
@@ -350,13 +350,13 @@ begin with `ISC_R`: examples include `ISC_R_SUCCESS`, `ISC_R_FAILURE`,
 `ISC_R_NOMEMORY`, etc.
 
 DNS library result codes begin with `DNS_R`: `DNS_R_SERVFAIL`, `DNS_R_NXRRSET`,
-etc).  Other sets of result codes are defined for crypto functions (`DST_R`
-and `PKCS_R`).
+etc).  Other sets of result codes are defined for crypto functions (`DST_R`)
+and for the control channel (`ISCCC_R`).
 
 For portability, ISC result codes are used instead of codes provided
 by the operating system; for example, `ISC_R_NOMEMORY` instead of
 `ENOMEM`.  In some cases, but not all, POSIX-defined error codes can be
-converted to an ISC result code by calling `isc__errno2result(errno)`.
+converted to an ISC result code by calling `isc_errno_toresult(errno)`.
 This can't be relied on; there are too many OS-specific error codes to
 provide meaningful translations for all of them.  Unknown `errno` values
 are converted to `ISC_R_UNEXPECTED`.
@@ -371,7 +371,7 @@ A buffer is associated with a region of memory, which is subdivided
 into 'used' and 'available'.  The 'used' subregion is further subdivided
 into 'consumed' and 'remaining'.
 
-When parsing a message, the message to be parsed in in the 'used'
+When parsing a message, the message to be parsed is in the 'used'
 part of the buffer.  As the message is parsed, the 'consumed'
 subregion grows and the 'remaining' subregion shrinks.
 
@@ -389,14 +389,14 @@ with which we want to use buffer semantics.  In that case, we
 associate a new buffer object with the desired block of memory
 by running `isc_buffer_init()`.  If the intention is to write
 to the memory, nothing further is necessary; if it is to read
-the memory using buffer sementaics, then we must mark the memory
+the memory using buffer semantics, then we must mark the memory
 as part of the 'used' subregion:
 
         isc_buffer_t b;
         char text[BUFSIZ];
-        unsigned int n;
+        size_t n;
 
-        result = isc_stdio_read(buf, 1, BUFSIZ, fp, &n);
+        result = isc_stdio_read(text, 1, sizeof(text), fp, &n);
         if (result == ISC_R_SUCCESS && n > 0U) {
                 isc_buffer_init(&b, text, sizeof(text));
                 isc_buffer_add(&b, n);
@@ -435,14 +435,11 @@ or simply by running `isc_buffer_init()` on the region's base pointer.
 
 BIND tracks its memory usage internally via "memory contexts".  Multiple
 separate memory contexts can be created for the use of different modules or
-subcomponents, and each can have its own size limits and tuning parameters
-and maintain its own statistics, allocations and free lists.  Memory
-allocation is based on the `jemalloc` library on platforms where the library
-is available.
+subcomponents, and each can have its own size limits and maintain its own
+statistics.  Memory allocation is based on the `jemalloc` library on
+platforms where the library is available.
 
-The memory system helps with diagnosis of common coding errors such as
-memory leaks and use after free. Newly allocated memory is populated with
-the repeating value 0xbe, and freed memory with 0xde.  BIND tracks every
+The memory system helps with diagnosis of memory leaks.  BIND tracks every
 memory allocation, and will complain (via an assertion failure) if any
 memory has not been freed when BIND shuts down.
 
@@ -527,10 +524,9 @@ normal shutdown.
 
 The memory context are normally used only for internal allocations, but several
 external libraries allow replacing their allocators (namely libxml2, libuv and
-OpenSSL).  As there has been known memory leak in the OpenSSL when
-`engine_pkcs11` is loaded, memory checking at destroy is disabled by default in
-the memory contexts used for external libraries and it needs to be enabled with
-a `--enable-leak-detection` autoconf option.
+OpenSSL).  Memory checking at destroy is disabled by default in the memory
+contexts used for external libraries, and it needs to be enabled with the
+`-Dleak-detection=enabled` option of `meson setup`.
 
 #### <a name="lists"></a>Lists
 
@@ -584,15 +580,15 @@ Several macros are provided for this purpose, including `ISC_LIST_PREPEND`,
 
 More macros are provided for iterating the list:
 
-        ISC_LIST_FOREACH (foolist, foo, link) {
+        ISC_LIST_FOREACH(foolist, foo, link) {
                 /* do things */
         }
 
-... which is equivalent to:
+The macro declares `foo` itself, and it reads the next element before the
+loop body runs, so the body may unlink `foo`.  Without the macro, the loop
+is:
 
-        isc_foo_t *foo;
-        for (foo = ISC_LIST_HEAD(foolist);
-             foo != NULL;
+        for (isc_foo_t *foo = ISC_LIST_HEAD(foolist); foo != NULL;
              foo = ISC_LIST_NEXT(foo, link))
         {
                 /* do things */
@@ -631,7 +627,7 @@ There are three methods for copying name objects:
 
         isc_buffer_init(&buffer, namedata, sizeof(namedata));
         dns_name_init(&target);
-        dns_name_setbuffer(target, &buffer);
+        dns_name_setbuffer(&target, &buffer);
         dns_name_copy(source, &target);
 
   Using a [fixed name](#fixedname) (see below) for the target
@@ -663,23 +659,21 @@ usually done by calling `dns_name_fromtext()`, which converts a name
 found in a source [buffer object](#buffers)
 
 When using `dns_name_fromtext()`, the target name must have a buffer
-associated with it, or else a buffer must be passed in separately which
-will be used to store name data.  An `origin` parameter indicates a zone origin
+associated with it.  An `origin` parameter indicates a zone origin
 name, which is appended to the converted name; for absolute names, the root
 zone name, `dns_rootname`, should be used as origin.  If the
 `DNS_NAME_DOWNCASE` flag is set in the `options` parameter, then the target
 name will be converted to lower case, regardless of the case of the source
 name.
 
-        char *text = "foo.com";
-        unsigned char namedata[DNS_NAME_MAXWIRE];
+        const char *text = "foo.com";
+        dns_fixedname_t fn;
+        dns_name_t *name = dns_fixedname_initname(&fn);
         isc_buffer_t buf;
-        dns_name_t name;
 
-        dns_name_init(&name);
-        isc_buffer_init(&buf, namedata, sizeof(namedata));
+        isc_buffer_constinit(&buf, text, strlen(text));
         isc_buffer_add(&buf, strlen(text));
-        result = dns_name_fromtext(&name, &buf, dns_rootname, 0, NULL);
+        result = dns_name_fromtext(name, &buf, dns_rootname, 0);
         if (result != ISC_R_SUCCESS) {
                 /* something went wrong */
         }
@@ -692,7 +686,7 @@ the purpose and the name will need to be freed with `dns_name_free()`
 later.
 
 There are also multiple functions for converting name objects to text.
-`dns_name_tostring()` writes the name into a buffer object, which must
+`dns_name_totext()` writes the name into a buffer object, which must
 have at least `DNS_NAME_MAXTEXT` bytes of available space.
 `dns_name_format()` writes the name into a null-terminated
 string, which must have space for at least `DNS_NAME_FORMATSIZE`
@@ -709,8 +703,8 @@ These include:
   and references it in a [region object](#buffers).  In the name
   "www.example.com", label 0 is "www", label 1 is "example",
   label 2 is "com", and label 3 is the root zone.
-* `dns_name_getlabelsequence` copies a specified label and a
-  specified number of labels after it into a new name object.
+* `dns_name_getlabelsequence()` makes a name object refer to a
+  specified number of labels of a name, starting at a specified label.
 * `dns_name_split()` separates a name into prefix and a suffix
   on a specified label boundary.  For example, "www.example.com"
   can be split into "www" and "example.com".
@@ -741,10 +735,11 @@ things.  Its return value is the relationship between two names:
 
 The return value may be:
 
+* `dns_namereln_none`: name1 and name2 have no hierarchical relationship
 * `dns_namereln_contains`: name1 contains name2
 * `dns_namereln_subdomain`: name2 contains name1
-* `dns_name_commonancestor`: name1 and name2 share some labels
-* `dns_name_equal`: name1 and name2 are the same
+* `dns_namereln_commonancestor`: name1 and name2 share some labels
+* `dns_namereln_equal`: name1 and name2 are the same
 
 Some simpler comparison functions are provided for convenience when
 not all of this information is required:
@@ -757,9 +752,9 @@ not all of this information is required:
 
 ##### <a name="fixedname"></a>Fixed names
 
-`dns_fixedname_t` is a convenience type containing a name, an offsets
-table, and a dedicated buffer big enough for the longest possible DNS
-name.  This allows names to be stack-allocated with minimal initialization:
+`dns_fixedname_t` is a convenience type containing a name and a
+dedicated buffer big enough for the longest possible DNS name.  This
+allows names to be stack-allocated with minimal initialization:
 
         dns_fixedname_t fn;
         dns_name_t *name;
@@ -778,15 +773,15 @@ An rdataset (`dns_rdataset_t`) is BIND's representation of a DNS RRset,
 excluding the owner name but including the type, TTL, and the contents of
 each RR. The rdataset object does not hold the data itself: it is a view
 that refers to data held elsewhere -- for example, in a DNS message, or in
-an rbtdb (for cached or authoritative data).
+a database (for cached or authoritative data).
 
 It is a vaguely object-oriented polymorphic data structure, with different
 implementations depending on the backing data structure that actually holds
 the records. The rdataset is explicitly associated/disassociated with the
 backing data structure so that it can maintain reference counts.
 
-One important rdataset implementation is part of the red-black tree
-database, implemented in `rdata.c`.
+Two important rdataset implementations belong to the databases:
+`rdatavec.c` for the zone database and `rdataslab.c` for the cache.
 
 ##### Rdatalist
 
@@ -799,7 +794,7 @@ rdataset using `dns_rdatalist_tordataset()` and
 
 ##### Rdata
 
-See the [RRATA Types](rdata.md) document for details on type-specific
+See the [RDATA Types](rdata.md) document for details on type-specific
 rdata conversions.
 
 #### <a name="iterators"></a>Iterators
@@ -813,7 +808,6 @@ sets have been defined:
 * `dns_rdataset`: Walks the resource records in an RRset
 * `dns_rriterator`: A combination of the previous three; walks all
    the RRs or RRsets in a database
-* `dns_rbtnodechain`: Walks the nodes in a red-black tree
 
 Each of these has a `first()`, `next()` and `current()` function; for
 example, `dns_rdataset_first()`, `dns_rdataset_next()`, and
@@ -876,9 +870,9 @@ level (aka "priority").
 A category describes the conceptual nature of the message, that is,
 what general aspect of the code it is concerned with.  For example,
 the DNS library defines categories that include the workings of the
-database as well security issues.  Macros for naming categories are
-typically provided in the library's log header file, such as
-`DNS_LOGCATEGORY_DATABASE` and `DNS_LOGCATEGORY_SECURITY` in `<dns/log.h>`.
+database as well security issues.  The categories are defined in
+`<isc/log.h>`, such as `DNS_LOGCATEGORY_DATABASE` and
+`DNS_LOGCATEGORY_SECURITY`.
 The special category `ISC_LOGCATEGORY_DEFAULT` is associated with
 any message that does not match a particular category (or matches a
 category but not a module, as seen in the next paragraph).
@@ -886,8 +880,8 @@ category but not a module, as seen in the next paragraph).
 A module is loosely the origin of a message.  There may not be a
 one-to-one correspondence of source files with modules, but it is typical
 that a module's name reflect the source file in which it is used.  So, for
-example, the module identifier `DNS_LOGMODULE_RBT` would be used by
-messages coming from within the `lib/dns/rbt.c` source file.
+example, the module identifier `DNS_LOGMODULE_ZONE` would be used by
+messages coming from within the `lib/dns/zone.c` source file.
 
 The specification of the combination of a category and a module for a
 message are called the message's "category/module pair".
@@ -946,13 +940,15 @@ Since null channels go nowhere, no additional destination
 specification is necessary.
 
 Channels have string names that are their primary external reference.
-There are four predefined logging channels (five, as of BIND 9.11):
+There are four predefined logging channels:
 
 * `"default_stderr"`: Descriptor channel to stderr at priority `ISC_LOG_INFO`
-* `"default_logfile"`: File channel created if the user specifies a logfile using `named -L` at priority `ISC_LOG_DYNAMIC` (9.11 and higher only)
 * `"default_debug"`: Descriptor channel to stderr at priority `ISC_LOG_DYNAMIC`
-* `"default_syslog"` -- Syslog channel to `LOG_DAEMON` at priority `ISC_LOG_INFO`
-* `"null"`           -- Null channel
+* `"default_syslog"`: Syslog channel to `LOG_DAEMON` at priority `ISC_LOG_INFO`
+* `"null"`: Null channel
+
+`named` adds a fifth, `"default_logfile"`: a file channel at priority
+`ISC_LOG_DYNAMIC`, created if the user specifies a logfile using `named -L`.
 
 Other channels may be configured by the user via `named.conf`.
 
@@ -964,7 +960,7 @@ When the debugging level is 0 (turned off), then no debugging messages are
 written to the channel.  If the debugging level is raised, only debugging
 messages up to the current debugging level are written to the channel.
 
-These objects -- the category, module, and channel -- direct hessages
+These objects -- the category, module, and channel -- direct messages
 to desired destinations.  Each category/module pair can be associated
 with a specific channel, and the correct destination will be used
 when a message is logged by `isc_log_write()`.
@@ -1004,31 +1000,15 @@ locking penalty when debugging is not enabled.
 To enable the messages from a library that uses the logging system,
 the following steps need to be taken to initialize it.
 
-1. Include the main logging header file as well as the logging header
-   file for any additional library you are using.  For example, when using
-   the DNS library, include the following:
+1. Include the logging header file.  It defines the categories and the
+   modules of all the libraries:
 
         #include <isc/log.h>
-        log.h>/log.h>
 
-1. Initialize a logging context.  A logging context needs a valid
-   memory context in order to work, so the following code snippet shows a
-   rudimentary initialization of both.
+1. Get the logging configuration.  The logging system creates the starting
+   configuration itself:
 
-        isc_mem_t *mctx;
-        isc_logconfig_t *lcfg;
-
-        lcfg = isc_logconfig_get();
-
-1. Initialize any additional libraries.  The convention for the name of
-   the initialization function is `{library}_log_init()`, with a pointer to
-   the logging context as an argument.  The function can only be called
-   once in a program or it will generate an assertion.
-
-        `dns_log_init();`
-
-   If you do not want a library to write any log messages, simply do not
-   call its the initialization function.
+        isc_logconfig_t *lcfg = isc_logconfig_get();
 
 1. Create any channels you want in addition to the internal channels
    of `default_syslog`, `default_stderr`, `default_debug` and null.  A
@@ -1036,21 +1016,23 @@ the following steps need to be taken to initialize it.
    null.  The following examples show use of a file log, a file descriptor
    log, and syslog.
 
-        isc_logdestination_t destination;
-
-        destination.file.name = "/var/log/example";
-        destination.file.maximum_size = 0;              /* No byte limit. */
-        destination.file.versions = ISC_LOG_ROLLNEVER;  /* External rolling. */
+        /* No byte limit; the log file is rolled externally. */
+        isc_logdestination_t destination = {
+                .file = {
+                        .name = "/var/log/example",
+                        .maximum_size = 0,
+                        .versions = ISC_LOG_ROLLNEVER,
+                },
+        };
         isc_log_createchannel(lcfg, "sample1", ISC_LOG_TOFILE, ISC_LOG_DYNAMIC,
                               &destination, ISC_LOG_PRINTTIME);
 
-        destination.file.stream = stdout;
-        isc_log_createchannel(lcfg, "sample2", ISC_LOG_TOFILEDESC,
-                              ISC_LOG_INFO, &destination, ISC_LOG_PRINTTIME);
+        isc_log_createchannel(lcfg, "sample2", ISC_LOG_TOFILEDESC, ISC_LOG_INFO,
+                              ISC_LOGDESTINATION_FILE(stdout),
+                              ISC_LOG_PRINTTIME);
 
-        destination.facility = LOG_ERR;
-        isc_log_createchannel(lcfg, "sample3", ISC_LOG_SYSLOG, ISC_LOG_ERROR,
-                              &destination, 0);
+        isc_log_createchannel(lcfg, "sample3", ISC_LOG_TOSYSLOG, ISC_LOG_ERROR,
+                              ISC_LOGDESTINATION_SYSLOG(LOG_DAEMON), 0);
 
    `ISC_LOG_DYNAMIC` is used to define a channel that wants any of the
    messages up to the current debugging level of the program.
@@ -1065,25 +1047,29 @@ the following steps need to be taken to initialize it.
    null, and all other messages to syslog.
 
         result = isc_log_usechannel(lcfg, "default_stderr",
-                                    DNS_LOGCATEGORY_SECURITY, ISC_LOGMODULE_DEFAULT);
-        if (result != ISC_R_SUCCESS)
+                                    DNS_LOGCATEGORY_SECURITY,
+                                    ISC_LOGMODULE_DEFAULT);
+        if (result != ISC_R_SUCCESS) {
                 oops_it_didnt_work();
+        }
 
-        result = isc_log_usechannel(lcfg, "null",
-                                    DNS_LOGCATEGORY_DATABASE, ISC_LOGMODULE_DEFAULT);
-        if (result != ISC_R_SUCCESS)
+        result = isc_log_usechannel(lcfg, "null", DNS_LOGCATEGORY_DATABASE,
+                                    ISC_LOGMODULE_DEFAULT);
+        if (result != ISC_R_SUCCESS) {
                 oops_it_didnt_work();
+        }
 
         result = isc_log_usechannel(lcfg, "default_syslog",
-                                    ISC_LOGCATEGORY_DEFAULT, ISC_LOGMODULE_DEFAULT);
-        if (result != ISC_R_SUCCESS)
+                                    ISC_LOGCATEGORY_DEFAULT,
+                                    ISC_LOGMODULE_DEFAULT);
+        if (result != ISC_R_SUCCESS) {
                 oops_it_didnt_work();
+        }
 
-   Providing a NULL argument for the category means "associate the channel
-   with the indicated module in all known categories":
-   `ISC_CATEGORY_DEFAULT`.
+   `ISC_LOGCATEGORY_DEFAULT` as the category means "associate the channel
+   with the indicated module in all known categories".
 
-   Providing a NULL argument for the module means "associate the channel
+   `ISC_LOGMODULE_DEFAULT` as the module means "associate the channel
    with all modules that use this category."
 
 There are three additional functions you might find useful in your program
@@ -1091,13 +1077,13 @@ to control logging behavior, two to work with the debugging level and one
 to control the closing of log files.
 
         void isc_log_setdebuglevel(unsigned int level);
-        unsigned int isc_log_getdebuglevel();
+        unsigned int isc_log_getdebuglevel(void);
 
 These set and retrieve the current debugging level of the program.
 `isc_log_getdebuglevel()` can be used so that you need not keep track of
 the level yourself in another variable.
 
-        void isc_log_closefilelogs();
+        void isc_log_closefilelogs(void);
 
 This function closes any open log files.  This is useful for programs that
 do not want to do file rotation as with the internal rolling mechanism.
@@ -1124,7 +1110,7 @@ The currently existing classes are `in_1`, `ch_3`, `hs_4`, `any_255` and
 class, and "generic" holds RR types that are the same across all classes.
 Within each of these directories there are pairs of files which describe
 the actual types.  These files are named `{type}_{code}.c` and
-`{type}_{code}.h`: for examle, the description of the MX record, which has
+`{type}_{code}.h`: for example, the description of the MX record, which has
 the RR type code 15, is in `mx_15.c` and `mx_15.h`.
 
 Within each of these files there are method functions for various
@@ -1136,11 +1122,11 @@ These methods are called from the `dns_rdata_{method}` functions which are
 declared in `<dns/rdata.h>`.
 
 Once the two files containing the method and type definitions for the
-structures have been written you need to run `"make clean"` then `"make"` to
-incorporate the new record type.  This will cause the `lib/dns/rdata`
-directory structure to be scanned and header files to be rebuilt which will
-include the new files.  All the tools that are part of BIND will know about
-the new type.
+structures have been written, add them to the `meson.build` file in the
+same directory and build BIND again to incorporate the new record type.
+This will cause the `lib/dns/rdata` directory structure to be scanned and
+header files to be rebuilt which will include the new files.  All the
+tools that are part of BIND will know about the new type.
 
 You can also define auxiliary functions to help walk the structure returned
 by `dns_rdata_tostruct()`, such as `dns_rdata_txt_first()` and
@@ -1149,13 +1135,13 @@ record.  The code goes into the .c file and the function prototype into the
 .h file the contents of which are included in `<dns/rdatastruct.h>`.
 
 `lib/dns/rdata/generic/proforma.c` and `lib/dns/rdata/generic/proforma.h`
-can be copied and used as starting points when defining a adding a new type.
-Please also look as the existing record types for examples of how to
+can be copied and used as starting points when adding a new type.
+Please also look at the existing record types for examples of how to
 implement a method.
 
 ##### Type value selection
 
-Type values range from 0 to 65536.   These have been further divided into
+Type values range from 0 to 65535.   These have been further divided into
 reserved values,  values that have global definition and values that have
 local definition as defined in [RFC 6895](https://tools.ietf.org/html/rfc6895).
 Please use an appropriate value.  You can use a private value
@@ -1171,7 +1157,7 @@ sanity checks on the entered content, rejecting any invalid records.
 
         static isc_result_t
         fromtext[_<class>]_<type>(int rdclass, dns_rdatatype_t type,
-                                  isc_lex_t *lexer, dns_name_t *origin,
+                                  isc_lex_t *lexer, const dns_name_t *origin,
                                   unsigned int options, isc_buffer_t *target,
                                   dns_rdatacallbacks_t *callbacks);
 
@@ -1198,14 +1184,11 @@ and copies out the expanded record to a buffer.
 records are accepted by this function, as other parts of the name server
 do not verify the contents of incoming records.)
 
-        static isc_result_t
-        towire[_<class>]_<type>(dns_rdata_t *rdata, dns_compress_t *cctx,
-                                isc_buffer_t *target);
-
-"towire" takes a record in wire format and adds it to a DNS
-message, optionally compressing domain names if that is allowed by the
-type's definition.   (NOTE: Compression is no longer allowed in new
-RR types, so this is effectively a wrapper around `memmove()`.)
+There is no "towire" method.  `dns_rdata_towire()` in
+`lib/dns/rdata/towire.c` adds a record in wire format to a DNS message.
+It knows the old RR types whose domain names can be compressed; the rdata
+of every other type is copied as it is, because compression is not allowed
+in new RR types.
 
         static int
         compare[_<class>]_<type>(const dns_rdata_t *rdata1,
@@ -1234,11 +1217,12 @@ into the wire-format record, so the caller must preserve the record
 for as long as the structure is in use.
 
         static isc_result_t
-        additional[_<class>]_<type>(dns_rdata_t *rdata,
-                                    dns_additionaldatafunc_t add,
-                                    void *arg);
+        additionaldata[_<class>]_<type>(dns_rdata_t *rdata,
+                                        const dns_name_t *owner,
+                                        dns_additionaldatafunc_t add,
+                                        void *arg);
 
-"additional" provides the ability to add related records
+"additionaldata" provides the ability to add related records
 to the additional section of a message when this record is added to
 a message. An empty method is usual here.
 
@@ -1254,7 +1238,7 @@ to `digest`, because new record types are treated as opaque blobs of data
 by DNSSEC.
 
         static bool
-        checkowner[_<class>]_<type>(dns_name_t *name,
+        checkowner[_<class>]_<type>(const dns_name_t *name,
                                     dns_rdataclass_t rdclass,
                                     dns_rdatatype_t type,
                                     bool wildcard);
@@ -1265,7 +1249,7 @@ In most cases this can just be a function that returns `true`.
 
         static bool
         checknames[_<class>]_<type>(dns_rdata_t *rdata,
-                                    dns_name_t *owner,
+                                    const dns_name_t *owner,
                                     dns_name_t *bad);
 
 "checknames" checks the contents of the rdata with the given
