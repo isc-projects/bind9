@@ -81,6 +81,14 @@ def noraflag(message: dns.message.Message) -> None:
     assert (message.flags & dns.flags.RA) == 0, str(message)
 
 
+def tcflag(message: dns.message.Message) -> None:
+    assert (message.flags & dns.flags.TC) != 0, str(message)
+
+
+def notcflag(message: dns.message.Message) -> None:
+    assert (message.flags & dns.flags.TC) == 0, str(message)
+
+
 def noede(message: dns.message.Message) -> None:
     """
     Check that message contains no EDE option.
