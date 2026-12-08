@@ -117,11 +117,6 @@ Good:
         static int b;   /* Description of 'b'. */
         static char *c; /* Description of 'c'. */
 
-The following macros should be used where appropriate:
-
-        FALLTHROUGH;
-        UNREACHABLE();
-
 #### Header files
 
 .h files should not rely on other files having been included.  .h files
@@ -202,6 +197,9 @@ The comma operator should not be used to form compound statements.
 Bad:
 
         x = 4, y *= 2;
+
+Mark an intended fall through to the next `case` of a `switch` statement
+with `FALLTHROUGH;`, and code that cannot be reached with `UNREACHABLE();`.
 
 #### Functions
 
