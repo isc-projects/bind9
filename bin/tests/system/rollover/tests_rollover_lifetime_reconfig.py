@@ -27,10 +27,10 @@ def bootstrap():
         "trust_anchors": [],
     }
 
-    shutil.copyfile("ns3/lifetime.db.in", "ns3/longer-lifetime.db")
-    shutil.copyfile("ns3/lifetime.db.in", "ns3/shorter-lifetime.db")
-    shutil.copyfile("ns3/lifetime.db.in", "ns3/limit-lifetime.db")
-    shutil.copyfile("ns3/lifetime.db.in", "ns3/unlimit-lifetime.db")
+    shutil.copyfile("ns3/template.db.in", "ns3/longer-lifetime.db")
+    shutil.copyfile("ns3/template.db.in", "ns3/shorter-lifetime.db")
+    shutil.copyfile("ns3/template.db.in", "ns3/limit-lifetime.db")
+    shutil.copyfile("ns3/template.db.in", "ns3/unlimit-lifetime.db")
 
     return data
 
