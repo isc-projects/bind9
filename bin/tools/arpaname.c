@@ -14,8 +14,7 @@
 #include <stdio.h>
 
 #include <isc/net.h>
-
-#define UNUSED(x) (void)(x)
+#include <isc/util.h>
 
 int
 main(int argc, char *argv[]) {

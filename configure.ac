@@ -1312,10 +1312,10 @@ AC_ARG_WITH([cmocka],
 
 AS_CASE([$with_cmocka],
 	[no],[],
-	[detect],[PKG_CHECK_MODULES([CMOCKA], [cmocka >= 1.1.3],
+	[detect],[PKG_CHECK_MODULES([CMOCKA], [cmocka >= 1.1.3 cmocka != 2.0.3 cmocka != 2.0.4],
 				    [AC_DEFINE([HAVE_CMOCKA], [1], [Use CMocka])
 				     with_cmocka=yes],[with_cmocka=no])],
-	[yes],[PKG_CHECK_MODULES([CMOCKA], [cmocka >= 1.1.3],
+	[yes],[PKG_CHECK_MODULES([CMOCKA], [cmocka >= 1.1.3 cmocka != 2.0.3 cmocka != 2.0.4],
 				 [AC_DEFINE([HAVE_CMOCKA], [1], [Use CMocka])])],
 	[AC_MSG_ERROR([Use PKG_CONFIG_PATH to specify path to CMocka library])]
        )
@@ -1323,6 +1323,9 @@ AC_SUBST([CMOCKA_CFLAGS])
 AC_SUBST([CMOCKA_LIBS])
 
 AM_CONDITIONAL([HAVE_CMOCKA], [test "$with_cmocka" = "yes"])
+
+AS_IF([test "$with_cmocka" = "yes"],
+      [AC_CHECK_HEADERS([cmocka_assert.h])])
 
 #
 # Compile with jemalloc (either provided as package or wired in the system on FreeBSD)
