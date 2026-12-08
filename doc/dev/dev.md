@@ -461,12 +461,10 @@ memory context is freed before all references have been cleaned up.
          */
         isc_result_t
         isc_foo_create(isc_mem_t *mctx, isc_foo_t **foop) {
-                isc_foo_t *foo;
-
                 REQUIRE(mctx != NULL);
                 REQUIRE(foop != NULL && *foop == NULL);
 
-                foo = isc_mem_get(mctx, sizeof(isc_foo_t))
+                isc_foo_t *foo = isc_mem_get(mctx, sizeof(*foo));
 
                 /* Attach to memory context */
                 isc_mem_attach(mctx, &foo->mctx);
@@ -557,11 +555,9 @@ When creating an instance of this structure, initialize the link:
 
         isc_result_t
         isc_foo_create(isc_mem_t mctx, isc_foo_t **foop) {
-                isc_foo_t *foo;
-
                 REQUIRE(foop != NULL && *foop == NULL);
 
-                foo = isc_mem_get(mctx, sizeof(isc_foo_t));
+                isc_foo_t *foo = isc_mem_get(mctx, sizeof(*foo));
 
                 ISC_LINK_INIT(foo, link);
 

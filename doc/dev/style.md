@@ -280,10 +280,26 @@ should occur on the same line as the argument list:
 To suppress compiler warnings, unused function arguments must be
 declared within the function via the `UNUSED()` macro.
 
-In the function body, local variable declarations must be at the beginning
-of the function, followed by any `REQUIRE()` statements, then `UNUSED()`
-declarations, then all other code, in that order.  These sections should be
-separated by blank lines.
+The function body starts with the `REQUIRE()` statements on the function
+arguments, followed by any `UNUSED()` declarations, then the local
+variable declarations, then all other code, in that order.  These sections
+should be separated by blank lines.
+
+Checking the arguments first means that no declaration reads an argument
+before it has been validated, and that a variable can be declared together
+with its value:
+
+        void
+        isc_foo_detach(isc_foo_t **foop) {
+                REQUIRE(foop != NULL && ISC_FOO_VALID(*foop));
+
+                isc_foo_t *foo = *foop;
+
+                /* whatever */
+        }
+
+A `REQUIRE()` on a value derived from an argument follows the declaration
+of that value.
 
 #### Curly Braces
 
