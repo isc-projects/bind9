@@ -1693,9 +1693,12 @@ configure_dyndb(const cfg_obj_t *dyndb, isc_mem_t *mctx,
 
 	obj = cfg_tuple_get(dyndb, "parameters");
 	if (obj != NULL) {
+		const char *file = cfg_obj_file(obj);
+		if (file == NULL) {
+			file = "<unknown file>";
+		}
 		result = dns_dyndb_load(library, name, cfg_obj_asstring(obj),
-					cfg_obj_file(obj), cfg_obj_line(obj),
-					mctx, dctx);
+					file, cfg_obj_line(obj), mctx, dctx);
 	}
 
 	if (result != ISC_R_SUCCESS) {
@@ -4142,6 +4145,7 @@ register_one_plugin(const cfg_obj_t *config, const cfg_obj_t *obj,
 	dns_view_t *view = callback_data;
 	char full_path[PATH_MAX];
 	isc_result_t result;
+	const char *file = cfg_obj_file(obj);
 
 	result = ns_plugin_expandpath(plugin_path, full_path,
 				      sizeof(full_path));
@@ -4154,10 +4158,12 @@ register_one_plugin(const cfg_obj_t *config, const cfg_obj_t *obj,
 		return result;
 	}
 
-	result = ns_plugin_register(full_path, parameters, config,
-				    cfg_obj_file(obj), cfg_obj_line(obj),
-				    named_g_mctx, named_g_lctx,
-				    named_g_aclconfctx, view);
+	if (file == NULL) {
+		file = "<unknown file>";
+	}
+	result = ns_plugin_register(full_path, parameters, config, file,
+				    cfg_obj_line(obj), named_g_mctx,
+				    named_g_lctx, named_g_aclconfctx, view);
 	if (result != ISC_R_SUCCESS) {
 		isc_log_write(named_g_lctx, NAMED_LOGCATEGORY_GENERAL,
 			      NAMED_LOGMODULE_SERVER, ISC_LOG_ERROR,
