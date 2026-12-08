@@ -200,10 +200,6 @@ e.g. `lib/isc/mem_p.h`.
 
 #### Including Interfaces (.h files)
 
-The first file to be included in a C source file must be config.h.  The
-config.h file must never be included by any public header file (that is,
-any header file that will be installed by `"make install"`).
-
 Try to include only necessary files, not everything under the sun.
 Operating-system-specific files should not be included by most modules; if
 they are needed, they should be used with `#ifdef` and controlled by
@@ -416,9 +412,6 @@ what value to pass as a parameter to a function, such as frequently happens
 with printf, and also when a simple (non-compound) value is being used in
 assignment or as part of a calculation.
 
-Using the ternary operator to specify a return value is very rarely
-permissible, and never when returning result codes.
-
 Good:
 
         printf("%c is%s a number.\n", c, isdigit(c) ? "" : " NOT");
@@ -426,14 +419,6 @@ Good:
         if (gp.length + (go < 16384 ? 2 : 3) >= name->length) {
                 /* whatever */
         }
-
-    Okay:
-
-        return (length1 < length2) ? -1 : 1;
-
-    Bad:
-
-        return success ? ISC_R_SUCCESS : ISC_R_FAILURE;
 
 #### Assignment in Parameters
 
@@ -448,21 +433,6 @@ Bad:
 Okay:
 
         fputc(c++, stdout);
-
-#### Invalidating Pointers
-
-When the data a pointer points to has been freed, or is otherwise no longer
-valid, the pointer should be set to `NULL` unless the pointer is part of a
-structure which is itself going to be freed immediately.
-
-Good:
-
-        char *text;
-
-        /* text is initialized here. */
-
-        isc_mem_free(mctx, text);
-        text = NULL;
 
 #### Variable Scopes
 
