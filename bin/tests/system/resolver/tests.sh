@@ -342,10 +342,10 @@ grep "status: SERVFAIL" dig.ns7.out.${n} >/dev/null || ret=5
 grep "ANSWER: 0" dig.ns7.out.${n} >/dev/null || ret=5
 dig_with_opts +tcp aaaa mail.example.net @10.53.0.7 >dig.ns7.out.${n} || ret=6
 grep "status: NOERROR" dig.ns7.out.${n} >/dev/null || ret=6
-grep "ANSWER: 1" dig.ns7.out.${n} >/dev/null || ret=6
+grep "ANSWER: 1," dig.ns7.out.${n} >/dev/null || ret=6
 dig_with_opts +tcp aaaa mail.example.net +norec @10.53.0.7 >dig.ns7.out.${n} || ret=7
 grep "status: NOERROR" dig.ns7.out.${n} >/dev/null || ret=7
-grep "ANSWER: 1" dig.ns7.out.${n} >/dev/null || ret=7
+grep "ANSWER: 1," dig.ns7.out.${n} >/dev/null || ret=7
 if [ $ret != 0 ]; then
   echo_i "failed"
   ret=1
@@ -481,7 +481,7 @@ echo_i "check resolution on the listening port ($n)"
 ret=0
 dig_with_opts +tcp +tries=2 +time=5 mx example.net @10.53.0.7 >dig.ns7.out.${n} || ret=2
 grep "status: NOERROR" dig.ns7.out.${n} >/dev/null || ret=1
-grep "ANSWER: 1" dig.ns7.out.${n} >/dev/null || ret=1
+grep "ANSWER: 1," dig.ns7.out.${n} >/dev/null || ret=1
 if [ $ret != 0 ]; then
   echo_i "failed"
   ret=1
@@ -808,7 +808,7 @@ ret=0
 dig_with_opts @10.53.0.7 www.example.net https >dig.out.ns7.${n} || ret=1
 grep "status: NOERROR" dig.out.ns7.${n} >/dev/null || ret=1
 grep "flags:[^;]* ra[ ;]" dig.out.ns7.${n} >/dev/null || ret=1
-grep "ADDITIONAL: 2" dig.out.ns7.${n} >/dev/null || ret=1
+grep "ADDITIONAL: 2$" dig.out.ns7.${n} >/dev/null || ret=1
 grep "ANSWER: 1," dig.out.ns7.${n} >/dev/null || ret=1
 grep "http-server\.example\.net\..*A.*10\.53\.0\.6" dig.out.ns7.${n} >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
@@ -820,7 +820,7 @@ ret=0
 dig_with_opts @10.53.0.7 https-loop.example.net https >dig.out.ns7.${n} || ret=1
 grep "status: NOERROR" dig.out.ns7.${n} >/dev/null || ret=1
 grep "ANSWER: 1," dig.out.ns7.${n} >/dev/null || ret=1
-grep "ADDITIONAL: 2" dig.out.ns7.${n} >/dev/null || ret=1
+grep "ADDITIONAL: 2$" dig.out.ns7.${n} >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
@@ -829,7 +829,7 @@ echo_i "check HTTPS -> CNAME loop is handled properly ($n)"
 ret=0
 dig_with_opts @10.53.0.7 https-cname-loop.example.net https >dig.out.ns7.${n} || ret=1
 grep "status: NOERROR" dig.out.ns7.${n} >/dev/null || ret=1
-grep "ADDITIONAL: 2" dig.out.ns7.${n} >/dev/null || ret=1
+grep "ADDITIONAL: 2$" dig.out.ns7.${n} >/dev/null || ret=1
 grep "ANSWER: 1," dig.out.ns7.${n} >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
@@ -839,7 +839,7 @@ echo_i "check HTTPS cname chains are followed ($n)"
 ret=0
 dig_with_opts @10.53.0.7 https-cname.example.net https >dig.out.ns7.${n} || ret=1
 grep "status: NOERROR" dig.out.ns7.${n} >/dev/null || ret=1
-grep "ADDITIONAL: 4" dig.out.ns7.${n} >/dev/null || ret=1
+grep "ADDITIONAL: 4$" dig.out.ns7.${n} >/dev/null || ret=1
 grep 'http-server\.example\.net\..*A.10\.53\.0\.6' dig.out.ns7.${n} >/dev/null || ret=1
 grep 'cname-server\.example\.net\..*CNAME.cname-next\.example\.net\.' dig.out.ns7.${n} >/dev/null || ret=1
 grep 'cname-next\.example\.net\..*CNAME.http-server\.example\.net\.' dig.out.ns7.${n} >/dev/null || ret=1
