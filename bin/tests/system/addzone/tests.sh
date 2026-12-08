@@ -558,5 +558,15 @@ n=`expr $n + 1`
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=`expr $status + $ret`
 
+echo_i "check adding a zone with a plugin does not trigger an assertion ($n)"
+ret=0
+nextpart ns2/named.run >/dev/null
+$RNDCCMD 10.53.0.2 addzone 'zone-with-plugin in external { type primary; plugin query "plugin-name" { module-path "x.so"; }; file "z.db"; };' >rndc.out.n2.$n 2>&1 && ret=1
+grep -qF "failed:" rndc.out.n2.$n || ret=1
+$RNDCCMD 10.53.0.2 status >/dev/null || ret=1
+n=$((n + 1))
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
 echo_i "exit status: $status"
 [ $status -eq 0 ] || exit 1

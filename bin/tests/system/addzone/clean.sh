@@ -22,6 +22,7 @@ rm -f ns2/inline.db.signed
 rm -f ns2/inlineslave.bk*
 rm -f ns*/named.lock
 rm -f ns*/named.run
+rm -f ns*/named.run.prev
 rm -f ns2/nzf-*
 rm -f ns3/named.conf
 rm -f ns3/*.nzf ns3/*.nzf~
