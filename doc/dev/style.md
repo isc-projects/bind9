@@ -277,13 +277,17 @@ should occur on the same line as the argument list:
                 /* whatever */
         }
 
-To suppress compiler warnings, unused function arguments must be
-declared within the function via the `UNUSED()` macro.
+An unused function argument is marked with `ISC_ATTR_UNUSED` in the
+argument list.  The `UNUSED()` macro must not be used in new code.
+
+        static void
+        shutdown_cb(void *arg ISC_ATTR_UNUSED) {
+                /* whatever */
+        }
 
 The function body starts with the `REQUIRE()` statements on the function
-arguments, followed by any `UNUSED()` declarations, then the local
-variable declarations, then all other code, in that order.  These sections
-should be separated by blank lines.
+arguments, followed by the local variable declarations, then all other
+code, in that order.  These sections should be separated by blank lines.
 
 Checking the arguments first means that no declaration reads an argument
 before it has been validated, and that a variable can be declared together
