@@ -1813,8 +1813,18 @@ respdiff-third-party:
       artifacts: true
   script:
     - cd ${CI_PROJECT_DIR}
-    - BASELINE=${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$BIND_BASELINE_VERSION}
-    - git fetch --unshallow origin ${BASELINE}
+    - |
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" ] && [ "${CI_PROJECT_ID}" = "${CI_MERGE_REQUEST_PROJECT_ID}" ]; then
+        git fetch --unshallow origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        echo "Comparing against ${CI_MERGE_REQUEST_TARGET_BRANCH_NAME} from the current repository"
+      elif git fetch --depth 1 origin "refs/tags/${BIND_BASELINE_VERSION}"; then
+        echo "Comparing against ${BIND_BASELINE_VERSION} from the current repository"
+      elif git fetch --depth 1 https://gitlab.isc.org/isc-projects/bind9.git "refs/tags/${BIND_BASELINE_VERSION}"; then
+        echo "Comparing against ${BIND_BASELINE_VERSION} from the public repository"
+      else
+        echo "Unable to fetch ${BIND_BASELINE_VERSION}"
+        exit 1
+      fi
     - git worktree add baseline-build FETCH_HEAD
     - cd baseline-build
     - autoreconf -fi
