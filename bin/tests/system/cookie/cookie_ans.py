@@ -46,7 +46,7 @@ def add_cookie(qctx: QueryContext) -> None:
         if len(cookie.server) == 0:
             cookie.server = cookie.client
 
-        qctx.response.use_edns(options=[cookie])
+        qctx.add_edns_options(cookie)
         return
 
 
