@@ -100,18 +100,18 @@ def bootstrap():
     grandchild_nsec3 = isctest.zone.Zone(
         GRANDCHILD3, isctest.template.ANS1, signed=True
     )
-    grandchild_nsec3.configure(csk=True, sign_params="-3 -")
+    grandchild_nsec3.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     child = isctest.zone.Zone(CHILD, isctest.template.ANS1, signed=True)
     child.delegations = grandchildren_nsec + [grandchild_nsec3]
-    child.configure(csk=True, sign_params="-3 -")
+    child.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     # Salt for this zone is specifically chosen so that the NSEC3 hash for
     # "grandsib.c.p031.test." salted with this zone's salt sorts before the
     # NSEC3 hash for the same name salted with the "c.p031.test." zone's salt.
-    chosen_salt = 37
+    chosen_salt = "37"
     sibling = isctest.zone.Zone(SIBLING, isctest.template.ANS1, signed=True)
-    sibling.configure(csk=True, sign_params=f"-3 {chosen_salt}")
+    sibling.configure(csk=True, nsec3=isctest.zone.Nsec3Params(salt=chosen_salt))
 
     parent = isctest.zone.Zone(PARENT, isctest.template.ANS1, signed=True)
     parent.delegations = [child, sibling]
