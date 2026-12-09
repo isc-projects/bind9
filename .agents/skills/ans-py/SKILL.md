@@ -661,7 +661,7 @@ class BadCookieHandler(ResponseHandler):
     ) -> AsyncGenerator[DnsResponseSend, None]:
         cookie = self.matcher.of(WithCookie).matched_cookie
         cookie.server = b"\x11\x22\x33\x44\x55\x66\x77\x88"
-        qctx.response.use_edns(options=[cookie])
+        ...
         qctx.response.set_rcode(dns.rcode.BADCOOKIE)
         yield DnsResponseSend(qctx.response)
 
@@ -1466,15 +1466,112 @@ The signature goes on last, in a wrapper, `xfer/ans5/ans.py` as of
             self._apply_tsig_context(response_action.response)
 ```
 
+### EDNS options are added to the prepared response
+
+The prepared response already answers the query's EDNS: its OPT record
+copies the DO bit and advertises the default payload size.  Add an
+option to that record with `qctx.add_edns_options()`, or declare it as
+the `edns_options` part of a `SingleResponseHandler`.  dnspython's
+`Message.use_edns()` does not edit the record, it rebuilds it from its
+arguments, and every argument left out falls back to its default, the
+flags among them; call it only to strip EDNS, with `None`.
+
+The response to a query without EDNS has no OPT record to add options
+to, and `qctx.add_edns_options()` asserts there.  When such queries can
+reach the handler, put `Edns()` into its matcher, so that they fall
+through to another one.
+
+#### Examples
+
+A cookie attached with `use_edns()`, 8e9f7a3c7c.  Before:
+
+```python
+# cookie/cookie_ans.py:44-50 before 8e9f7a3c7c
+def add_cookie(qctx: QueryContext) -> None:
+    for cookie in qctx.query.get_options(dns.edns.OptionType.COOKIE):
+        if len(cookie.server) == 0:
+            cookie.server = cookie.client
+
+        qctx.response.use_edns(options=[cookie])
+        return
+```
+
+After:
+
+```python
+# cookie/cookie_ans.py:44-50 at 8e9f7a3c7c
+def add_cookie(qctx: QueryContext) -> None:
+    for cookie in qctx.query.get_options(dns.edns.OptionType.COOKIE):
+        if len(cookie.server) == 0:
+            cookie.server = cookie.client
+
+        qctx.add_edns_options(cookie)
+        return
+```
+
+The option of a fixed response, d8504bd2dd.  Before:
+
+```python
+# resolver/ans2/ans.py:107-118 before d8504bd2dd
+class ZoneVersionHandler(ResponseHandler):
+    matcher = Qname("zoneversion.")
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.response.authority.append(soa("."))
+        zoneversion_opt = dns.edns.GenericOption(
+            dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
+        )
+        qctx.response.use_edns(edns=0, options=[zoneversion_opt])
+        yield DnsResponseSend(qctx.response, authoritative=False)
+```
+
+After, the option is a part like the others:
+
+```python
+# resolver/ans2/ans.py:107-115 at d8504bd2dd
+class ZoneVersionHandler(SingleResponseHandler):
+    matcher = Qname("zoneversion.")
+    authority = [soa(".")]
+    authoritative = False
+    edns_options = [
+        dns.edns.GenericOption(
+            dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
+        )
+    ]
+```
+
+#### Negative examples
+
+A server that mimics one without EDNS support removes the OPT record,
+with `edns_version = None` or with `use_edns(None)` in a handler:
+
+```python
+# forward/ans6/ans.py:70-73,82-88 at 2a215845b4
+class Ns1AHandler(SingleResponseHandler):
+    matcher = Qname(NS1) & Qtype(dns.rdatatype.A)
+    answer = [a(NS1)]
+    edns_version = None
+...
+class NegativeSoaHandler(ResponseHandler):
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.response.use_edns(None)
+        qctx.response.authority.append(soa(qctx.qname))
+        yield DnsResponseSend(qctx.response)
+```
+
 ### A handler that sends one response declares its parts
 
 When a handler sends one response whose parts it can state up front,
 state them instead of writing code that assembles them: subclass
 `SingleResponseHandler` and set `answer`, `authority`, `additional`,
-`rcode`, `authoritative`, `delay` and `edns` as class attributes; there
-is no `get_responses()` to write.  A part that comes from the
-constructor, or from state the server keeps, is a property that returns
-it.
+`rcode`, `authoritative`, `delay`, `edns_version` and `edns_options` as
+class attributes; there is no `get_responses()` to write.  A part that
+comes from the constructor, or from state the server keeps, is a
+property that returns it.
 
 #### Examples
 
@@ -2773,12 +2870,12 @@ attribute in it that nothing reads misleads: it looks like a part the
 framework sends, or a setting some code consults, and it is neither.
 The class body therefore holds only the attributes its base class reads:
 `matcher`, and for a `SingleResponseHandler` the parts of the response,
-`answer`, `authority`, `additional`, `rcode`, `authoritative`, `delay`
-and `edns`.  A base class of the server's own may read more, as a delay
-or a limit its subclasses set.  A value a part is built from is not an
-attribute of its own: it is spelled inline, as an f-string when it is
-derived from another, or it is a module constant or a builder's default
-when several handlers share it.
+`answer`, `authority`, `additional`, `rcode`, `authoritative`, `delay`,
+`edns_version` and `edns_options`.  A base class of the server's own may
+read more, as a delay or a limit its subclasses set.  A value a part is
+built from is not an attribute of its own: it is spelled inline, as an
+f-string when it is derived from another, or it is a module constant or
+a builder's default when several handlers share it.
 
 #### Examples
 

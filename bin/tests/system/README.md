@@ -468,6 +468,13 @@ configured otherwise).  `qctx.prepare_new_response(with_zone_data=False)`
 replaces the prepared answer with that stub; `with_zone_data=True` restores
 it.
 
+The prepared response answers the query's EDNS as well: its OPT record
+copies the DO bit and advertises a UDP payload size of 1232.  A handler adds
+EDNS options to that record with `qctx.add_edns_options()`, or declares them
+as the `edns_options` of a `SingleResponseHandler`.  dnspython's
+`Message.use_edns()` rebuilds the record from its arguments and loses the
+rest, so call it only to strip EDNS, with `None`.
+
 A signed zone is served the way `named` would serve it.  The zone is
 `zones/<origin>.db.signed` with its keys in `ansN/keys/`; the test's
 `bootstrap()` puts both in place, see [the
