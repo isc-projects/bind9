@@ -18,7 +18,7 @@ AsyncDnsServer.  Keeping each domain's crafted-response logic in its own
 file bounds its scope as the server accrues unrelated domains.
 """
 
-from dnssec_py.ans4 import delegationtrap_ans, rrsig_labels_signer_ans, sibling_ds_ans
+from dnssec_py.ans4 import delegationtrap_ans, sibling_ds_ans
 from isctest.asyncserver import AsyncDnsServer
 
 
@@ -26,8 +26,6 @@ def main() -> None:
     server = AsyncDnsServer()
 
     server.install_response_handlers(sibling_ds_ans.SiblingDsInjectionHandler())
-    if rrsig_labels_signer_ans.PEM_PATH.exists():
-        server.install_response_handlers(rrsig_labels_signer_ans.AttackerZoneHandler())
     if delegationtrap_ans.PEM_PATH.exists():
         server.install_response_handlers(delegationtrap_ans.DelegationTrapHandler())
 
