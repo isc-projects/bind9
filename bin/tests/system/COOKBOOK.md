@@ -230,15 +230,17 @@ With `signed=True`, `configure()` also generates a KSK+ZSK with
 `dnssec-keygen` and signs the rendered zone with `dnssec-signzone`.  Pass
 `configure(csk=True)` to generate a single CSK instead of the pair; the
 zone is then signed with `dnssec-signzone -z` so that the one key signs
-everything.  To sign a hand-written zone file checked into git (no
-rendering at all), put it at `ns2/zones/<name>.db` and drive the steps
-yourself:
+everything.  Pass `configure(nsec3=Nsec3Params())` to sign with NSEC3
+instead of NSEC; `Nsec3Params` takes the salt, the iterations and opt-out.
+To sign a hand-written zone file checked into git (no rendering at all),
+put it at `ns2/zones/<name>.db` and drive the steps yourself:
 
 ```python
 def bootstrap():
     zone = Zone("signed-example", NS2, signed=True)
     zone.add_keys()
-    zone.sign("-3 ABCD")       # extra dnssec-signzone args, e.g. NSEC3
+    # extra dnssec-signzone options as a string, NSEC3 parameters as nsec3
+    zone.sign("-e now+3600", nsec3=Nsec3Params(salt="ABCD"))
 
     root = configure_root([zone])
     return {

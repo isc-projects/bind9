@@ -1895,6 +1895,60 @@ After, the zone object holds them decoded:
         self._modify_name, _ = modify
 ```
 
+NSEC3 hashes shifted by hand, with the hash parameters assumed rather
+than read from the zone, 969b568463.  Before:
+
+```python
+# dnssec_nsec3/dnssec_nsec3_ans.py:21-54 before 969b568463
+def base32hex_delta(base32_hash: str, delta: int) -> str:
+    base32_hash_raw = base64.b32hexdecode(base32_hash)
+    base32_hash_raw_length = len(base32_hash_raw)
+    base32_hash_value = int.from_bytes(base32_hash_raw, "big")
+    base32_hash_value_with_delta = base32_hash_value + delta
+    base32_hash_value_with_delta %= 1 << (8 * base32_hash_raw_length)
+    base32_hash_raw_with_delta = base32_hash_value_with_delta.to_bytes(
+        base32_hash_raw_length, "big"
+    )
+    base32_hash_with_delta = base64.b32hexencode(base32_hash_raw_with_delta)
+    return base32_hash_with_delta.decode("ascii")
+...
+def minimal_covering_nsec3(
+    name: dns.name.Name, origin: dns.name.Name, opt_out: bool = False
+) -> dns.rrset.RRset:
+    nsec3_hash = dns.dnssec.nsec3_hash(name, None, 0, 1)
+    nsec3_hash_just_before = base32hex_delta(nsec3_hash, -1)
+    nsec3_hash_just_after = base32hex_delta(nsec3_hash, +1)
+    nsec3_owner = dns.name.from_text(nsec3_hash_just_before, origin=origin)
+    return rrset(
+        nsec3_owner,
+        dns.rdatatype.NSEC3,
+        f'1 {"1" if opt_out else "0"} 0 - {nsec3_hash_just_after} TXT RRSIG',
+    )
+```
+
+After, `isctest.zone.Nsec3Params` takes the parameters from the zone's
+NSEC3PARAM and gives the owner name and the RDATA of the record, one
+hash below and one above the name's:
+
+```python
+# dnssec_nsec3/dnssec_nsec3_ans.py:33-47 at 969b568463
+def minimal_covering_nsec3(
+    name: dns.name.Name, zone: dns.zone.Zone, opt_out: bool = False
+) -> dns.rrset.RRset:
+    assert zone.origin
+    nsec3 = Nsec3Params.from_zone(zone)
+    return rrset(
+        nsec3.owner(name, origin=zone.origin, offset=-1),
+        dns.rdatatype.NSEC3,
+        nsec3.rdata(
+            next_name=name,
+            types=[dns.rdatatype.TXT, dns.rdatatype.RRSIG],
+            offset=+1,
+            optout=opt_out,
+        ),
+    )
+```
+
 A message truncated by one byte after it was built, `tsig/ans2/ans.py`
 as of 7dfca66681:
 
@@ -2064,7 +2118,7 @@ d55c8fd8ab:
 # nsec3_impersonation/tests_nsec3_impersonation.py:39-52 at d55c8fd8ab
 def bootstrap():
     parent_origin = "tld.test"
-    parent_nsec3_hash = dns.dnssec.nsec3_hash(parent_origin, None, 0, 1)
+    parent_nsec3_hash = ...
 
     child_origin = f"{parent_nsec3_hash}.{parent_origin}"
 
@@ -2073,7 +2127,7 @@ def bootstrap():
 
     parent = isctest.zone.Zone(parent_origin, isctest.template.ANS1, signed=True)
     parent.delegations = [child]
-    parent.configure(csk=True, sign_params="-3 -")
+    parent.configure(csk=True, ...)
 
     return {"trust_anchors": parent.trust_anchors()}
 
@@ -2081,24 +2135,12 @@ def bootstrap():
     async def get_responses(
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
-        qctx.prepare_new_response(with_zone_data=False)
-        qctx.response.set_rcode(dns.rcode.NXDOMAIN)
-
-        assert qctx.soa
-        qctx.response.authority.append(qctx.soa)
-        if soa_rrsig := qctx.get_rrsig(qctx.soa):
-            qctx.response.authority.append(soa_rrsig)
-
-        assert qctx.zone
-        assert qctx.zone.origin
-        parent_apex_hash = dns.dnssec.nsec3_hash(qctx.zone.origin, None, 0, 1)
-        child_origin = dns.name.from_text(parent_apex_hash, origin=qctx.zone.origin)
+        ...
+        child_origin = ...
         child_signing_key = qctx.keys[child_origin][0]
 
         nsec3_rrset = rrset(
-            child_origin,
-            dns.rdatatype.NSEC3,
-            f"1 0 0 - {parent_apex_hash} NS SOA RRSIG DNSKEY NSEC3PARAM",
+            ...
         )
         nsec3_rrsig = qctx.sign(nsec3_rrset, key=child_signing_key)
         qctx.response.authority.append(nsec3_rrset)
