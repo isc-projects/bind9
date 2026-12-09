@@ -44,7 +44,7 @@ def bootstrap():
     # for a static stub zones, NS name is the stub and NS IP is the target
     ans = Nameserver(NS9.name, NS9.num, NS4.ip, NS4.ip6)
 
-    zone = Zone(ZONE, ans, signed=False, zone_type="static-stub")
+    zone = Zone(ZONE, ans, zone_type="static-stub")
     zonekey = PythonZoneKey.generate(zone)
     zonekey.write_private_key_pem(f"ans4/{ZONE}.pem")
     zone.keys = [zonekey]
