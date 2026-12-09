@@ -828,6 +828,8 @@ danger:
   environment:
     name: danger
     action: access
+  before_script:
+    - if [ "${CI_PROJECT_NAMESPACE}" != "isc-projects" ] && [ "${CI_PROJECT_NAMESPACE}" != "isc-private" ]; then echo "This job must be run in a pipeline started by a BIND 9 team member"; exit 1; fi
   script:
     - pip install git+https://gitlab.isc.org/isc-projects/hazard.git
     - hazard
