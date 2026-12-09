@@ -1,0 +1,156 @@
+# Copyright (C) Internet Systems Consortium, Inc. ("ISC")
+#
+# SPDX-License-Identifier: MPL-2.0
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, you can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# See the COPYRIGHT file distributed with this work for additional
+# information regarding copyright ownership.
+
+from collections.abc import AsyncGenerator
+
+import abc
+
+import dns.name
+import dns.rcode
+import dns.rdatatype
+import dns.rrset
+
+from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
+from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.matchers import Qname, Qtype
+
+from ..dnssec_py_ans import expand_wildcard, rrset
+
+ZONE = "evil.f217.test."
+FORGED_A = "192.0.2.217"
+
+INVALID_NSEC3_HASH = "00000000"
+LOWEST_NSEC3_HASH = "0" * 32
+SECOND_LOWEST_NSEC3_HASH = "0" * 31 + "1"
+HIGHEST_NSEC3_HASH = "V" * 32
+
+
+def nsec(owner: str, next_name: str) -> dns.rrset.RRset:
+    return rrset(owner, dns.rdatatype.NSEC, f"{next_name} A RRSIG NSEC")
+
+
+def nsec3(owner: str, next_hash: str) -> dns.rrset.RRset:
+    return rrset(owner, dns.rdatatype.NSEC3, f"1 0 0 - {next_hash} A RRSIG")
+
+
+def garbage_rrsig(qctx: QueryContext, signed: dns.rrset.RRset) -> dns.rrset.RRset:
+    """
+    A signature for 'signed' that does not verify, naming ZONE as the
+    signer although the key is its parent's.
+    """
+    zone = dns.name.from_text(ZONE)
+    parent_key = qctx.keys[zone.parent()][0]
+    return qctx.sign(signed, key=parent_key, signer=zone, bogus=True)
+
+
+class ForgedWildcardAnswerHandler(ResponseHandler, abc.ABC):
+    """
+    Answer with a forged A record below ZONE, the insecure child of a
+    signed zone.  Its garbage RRSIG has the labels field of *.ZONE, so the
+    resolver treats the answer as a wildcard expansion and looks for a
+    NOQNAME proof (findnoqname()).
+
+    Subclasses provide the proof in the AUTHORITY section.  Its owner
+    carries both denial types (NSEC and NSEC3), in the wire orders that
+    made the resolver's dns_rdataset_addnoqname() and
+    dns_rdataset_getnoqname() disagree about which proof to cache (#5985,
+    #6369).
+    """
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.prepare_new_response(with_zone_data=False)
+
+        wildcard_a_rrset = rrset(f"*.{ZONE}", dns.rdatatype.A, FORGED_A)
+        wildcard_a_rrsig = garbage_rrsig(qctx, wildcard_a_rrset)
+        qctx.response.answer.append(expand_wildcard(wildcard_a_rrset, qctx.qname))
+        qctx.response.answer.append(expand_wildcard(wildcard_a_rrsig, qctx.qname))
+        qctx.response.authority.extend(self.proof(qctx))
+
+        yield DnsResponseSend(qctx.response)
+
+    @abc.abstractmethod
+    def proof(self, qctx: QueryContext) -> list[dns.rrset.RRset]:
+        raise NotImplementedError
+
+
+class SignedNsecUnsignedNsec3Handler(ForgedWildcardAnswerHandler):
+    """
+    The proof owner carries a signed NSEC followed by an unsigned NSEC3
+    (#5985).  The NSEC3 owner label is not a valid hash, so findnoqname()
+    selects the NSEC.
+    """
+
+    matcher = Qname(f"www.{ZONE}") & Qtype(dns.rdatatype.A)
+
+    def proof(self, qctx: QueryContext) -> list[dns.rrset.RRset]:
+        nsec_rrset = nsec(f"{INVALID_NSEC3_HASH}.{ZONE}", f"zzz.{ZONE}")
+        return [
+            nsec_rrset,
+            garbage_rrsig(qctx, nsec_rrset),
+            nsec3(f"{INVALID_NSEC3_HASH}.{ZONE}", HIGHEST_NSEC3_HASH),
+        ]
+
+
+class SignedNsec3UnsignedNsecHandler(ForgedWildcardAnswerHandler):
+    """
+    The proof owner carries a signed NSEC3 covering the hashed qname,
+    followed by an unsigned NSEC that does not cover the qname (#6369), so
+    findnoqname() selects the NSEC3.
+    """
+
+    matcher = Qname(f"nsec3.{ZONE}") & Qtype(dns.rdatatype.A)
+
+    def proof(self, qctx: QueryContext) -> list[dns.rrset.RRset]:
+        nsec3_rrset = nsec3(f"{LOWEST_NSEC3_HASH}.{ZONE}", HIGHEST_NSEC3_HASH)
+        return [
+            nsec3_rrset,
+            garbage_rrsig(qctx, nsec3_rrset),
+            nsec(f"{LOWEST_NSEC3_HASH}.{ZONE}", f"{SECOND_LOWEST_NSEC3_HASH}.{ZONE}"),
+        ]
+
+
+class BothSignedHandler(ForgedWildcardAnswerHandler):
+    """
+    Both denial types are signed at the proof owner.  The NSEC comes first
+    in wire order but does not cover the qname; the NSEC3 does, so
+    findnoqname() selects the NSEC3 and the cache must keep that choice
+    rather than the first signed pair.
+    """
+
+    matcher = Qname(f"both.{ZONE}") & Qtype(dns.rdatatype.A)
+
+    def proof(self, qctx: QueryContext) -> list[dns.rrset.RRset]:
+        nsec_rrset = nsec(
+            f"{LOWEST_NSEC3_HASH}.{ZONE}", f"{SECOND_LOWEST_NSEC3_HASH}.{ZONE}"
+        )
+        nsec3_rrset = nsec3(f"{LOWEST_NSEC3_HASH}.{ZONE}", HIGHEST_NSEC3_HASH)
+        return [
+            nsec_rrset,
+            garbage_rrsig(qctx, nsec_rrset),
+            nsec3_rrset,
+            garbage_rrsig(qctx, nsec3_rrset),
+        ]
+
+
+def main() -> None:
+    server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
+    server.install_response_handlers(
+        SignedNsecUnsignedNsec3Handler(),
+        SignedNsec3UnsignedNsecHandler(),
+        BothSignedHandler(),
+    )
+    server.run()
+
+
+if __name__ == "__main__":
+    main()

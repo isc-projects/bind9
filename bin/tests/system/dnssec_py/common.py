@@ -14,6 +14,7 @@ import pytest
 DNSSEC_PY_MARK = pytest.mark.extra_artifacts(
     [
         "ans*/*.pem",
+        "ans*/dsset-*",
         "ans*/*.run",
         "ns*/dsset-*",
         "ns*/trusted.conf",
