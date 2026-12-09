@@ -489,7 +489,9 @@ forges records of its own signs them with `qctx.sign(rrset)` (any key from
 for an invalid signature), reads a stored signature with `qctx.get_rrsig(rrset)`
 and adds denial-of-existence records with the `qctx.nsecx.prove_*()` methods;
 see `isctest/asyncserver/dnssec.py` and the tests under
-`isctest/asyncserver/tests/dnssec/`.
+`isctest/asyncserver/tests/dnssec/`.  A handler that forges NSEC3 records takes
+the zone's parameters with `isctest.zone.Nsec3Params.from_zone(qctx.zone)`; its
+`owner()` and `rdata()` give the owner name and the RDATA of a record.
 
 **NOTE:** For returning static responses, subclassing `SingleResponseHandler` is
 strongly recommended instead of implementing the `get_responses()` generator
