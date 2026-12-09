@@ -12,22 +12,27 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TypeAlias
+from typing import Self, TypeAlias
 
 import base64
 import shutil
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
+from dns.dnssectypes import NSEC3Hash
+from dns.rdtypes.ANY.NSEC3 import NSEC3, OPTOUT
 from dns.rdtypes.dnskeybase import Flag
+from dns.rdtypes.util import Bitmap
 
 import dns.dnssec
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
+import dns.zone
 import dns.zonefile
 
 from .algorithms import (
@@ -381,6 +386,92 @@ class PythonZoneKey(ZoneKey):
         return PythonZoneKey(zone, private_key, dnskey_rdata, ttl)
 
 
+@dataclass(frozen=True)
+class Nsec3Params:
+    """
+    The NSEC3 hash parameters of a zone, with the salt as hex text.
+    """
+
+    salt: str = ""
+    iterations: int = 0
+    optout: bool = False
+
+    @classmethod
+    def from_zone(cls, zone: dns.zone.Zone) -> Self:
+        """
+        The parameters a signed zone uses, read from its NSEC3PARAM record
+        and, for opt-out, from the NSEC3 record of its apex.
+        """
+        assert zone.origin
+        nsec3param = zone.get_rdataset(zone.origin, dns.rdatatype.NSEC3PARAM)
+        assert nsec3param
+        assert nsec3param[0].algorithm == NSEC3Hash.SHA1
+        params = cls(salt=nsec3param[0].salt.hex(), iterations=nsec3param[0].iterations)
+        apex_nsec3 = zone.get_rdataset(
+            params.owner(zone.origin, origin=zone.origin), dns.rdatatype.NSEC3
+        )
+        assert apex_nsec3
+        return replace(params, optout=bool(apex_nsec3[0].flags & OPTOUT))
+
+    def signzone_args(self) -> str:
+        """
+        The dnssec-signzone options that sign a zone with these parameters.
+        """
+        args = f"-3 {self.salt or '-'} -H {self.iterations}"
+        return f"{args} -A" if self.optout else args
+
+    def hash(self, name: dns.name.Name | str, offset: int = 0) -> str:
+        """
+        The NSEC3 hash of name, as base32hex text.  A nonzero offset gives
+        the hash that many steps after it in hash order, or before it when
+        negative, wrapping around.
+        """
+        nsec3_hash = dns.dnssec.nsec3_hash(
+            name, self.salt, self.iterations, NSEC3Hash.SHA1
+        )
+        if not offset:
+            return nsec3_hash
+        digest = base64.b32hexdecode(nsec3_hash)
+        digest_value = int.from_bytes(digest)
+        hash_space = 2 ** (8 * len(digest))
+        shifted_value = (digest_value + offset) % hash_space
+        shifted_digest = shifted_value.to_bytes(len(digest))
+        return base64.b32hexencode(shifted_digest).decode()
+
+    def owner(
+        self, name: dns.name.Name | str, *, origin: dns.name.Name, offset: int = 0
+    ) -> dns.name.Name:
+        """
+        The owner name of the NSEC3 record for name in the zone at origin:
+        hash(name, offset) as a label below origin.
+        """
+        return dns.name.from_text(self.hash(name, offset), origin=origin)
+
+    def rdata(
+        self,
+        *,
+        next_name: dns.name.Name | str,
+        types: Iterable[dns.rdatatype.RdataType],
+        offset: int = 0,
+        optout: bool = False,
+    ) -> NSEC3:
+        """
+        The RDATA of an NSEC3 record with these parameters, whose next
+        hashed owner name is hash(next_name, offset) and whose bitmap lists
+        types.  optout sets the Opt-Out flag of the record.
+        """
+        return NSEC3(
+            dns.rdataclass.IN,
+            dns.rdatatype.NSEC3,
+            NSEC3Hash.SHA1,
+            OPTOUT if optout else 0,
+            self.iterations,
+            bytes.fromhex(self.salt),
+            base64.b32hexdecode(self.hash(next_name, offset)),
+            Bitmap.from_rdtypes(list(types)).windows,
+        )
+
+
 class Zone:
     """
     Zone providing zone file setup and signing operations.
@@ -511,9 +602,10 @@ class Zone:
         }
         templates.render(str(output), data, template=template)
 
-    def sign(self, params: str = "") -> None:
+    def sign(self, params: str = "", nsec3: Nsec3Params | None = None) -> None:
         """
-        Sign the rendered zone file via dnssec-signzone.
+        Sign the rendered zone file via dnssec-signzone, with NSEC3 using the
+        given parameters if nsec3 is set.
 
         Requires self.signed == True.  Raises TypeError if self.keys contains
         any PythonZoneKey — dnssec-signzone cannot use in-memory keys; use
@@ -527,6 +619,8 @@ class Zone:
                 "file-backed keys; use dns.dnssec.sign_zone() for Python-native keys"
             )
         debug(f"{self.name}: signing zone")
+        if nsec3:
+            params = f"{nsec3.signzone_args()} {params}".strip()
         signer = EnvCmd("SIGNER", f"-S -g -K {KEYDIR} {params}")
         signer(
             f"-P -x -O full -o {self.name}"
@@ -539,6 +633,7 @@ class Zone:
         template: str | None = None,
         sign_params: str = "",
         csk: bool = False,
+        nsec3: Nsec3Params | None = None,
     ) -> None:
         """
         Perform full zone setup: copy DS sets, generate keys, render, sign.
@@ -546,6 +641,9 @@ class Zone:
         With csk=True, a single SEP-flagged key is generated instead of the
         KSK+ZSK pair and the zone is signed with dnssec-signzone -z, making
         that key a CSK signing everything.
+
+        With nsec3, the zone is signed with NSEC3 using those parameters
+        instead of NSEC.
 
         This is the standard single-call entrypoint and may be called only once
         per Zone. Use the individual step methods directly only when a test
@@ -556,6 +654,9 @@ class Zone:
         assert (
             self.signed or not csk
         ), f"{self.name}: refusing to generate a CSK for an unsigned zone"
+        assert (
+            self.signed or not nsec3
+        ), f"{self.name}: refusing NSEC3 parameters for an unsigned zone"
         self._configured = True
         self.copy_dssets()
         if self.signed:
@@ -564,7 +665,7 @@ class Zone:
         if self.signed:
             if csk:
                 sign_params = f"-z {sign_params}".strip()
-            self.sign(sign_params)
+            self.sign(sign_params, nsec3=nsec3)
 
     def trust_anchors(self, ta_type: str = "static-ds") -> list[TrustAnchor]:
         """
