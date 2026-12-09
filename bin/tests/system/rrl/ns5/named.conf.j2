@@ -1,0 +1,16 @@
+options {
+	{% include_indented "_common/options.conf.j2" %}
+	dnssec-validation no;
+
+	rate-limit {
+		responses-per-second 1;
+		// unlimited, so that a cache miss incorrectly counted as a referral
+		// to "." before recursion cannot itself get the response truncated
+		referrals-per-second 0;
+		slip 1;
+	};
+};
+
+{% include "_common/controls.conf.j2" %}
+
+zone "." { type hint; file "root6.hint"; };

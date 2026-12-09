@@ -1,0 +1,6 @@
+$TTL	120
+@		SOA	flushed. hostmaster.ns.flushed. ( 1 3600 1200 604800 60 )
+		NS	ns
+ns		A	10.53.0.3
+
+cache-miss.ent	A	192.0.2.1
