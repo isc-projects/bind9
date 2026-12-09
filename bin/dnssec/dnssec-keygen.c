@@ -990,6 +990,11 @@ main(int argc, char **argv) {
 			{
 				fatal("-M range invalid");
 			}
+			if (ctx.tag_min + DNS_KASP_KEY_MIN_TAGRANGE >
+			    ctx.tag_max)
+			{
+				fatal("-M range too small");
+			}
 			break;
 		}
 		case 'm':

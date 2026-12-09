@@ -6662,7 +6662,11 @@ keys
     When using ``tag-range``, valid key tags for managed keys are
     restricted to this range [``tag-min`` ``tag-max``].  The optional
     ``tag-range`` is intended to be used in multi-signer scenarios.
-    The default is unlimited ([0..65535]).
+    The default is unlimited ([0..65535]).  The minimum ``tag-range``
+    size is 256.  As new keys are selected by trial and error it
+    is best that the range be made as large as possible to reduce
+    the number of attempts needed to generate a new key which fits
+    into the tag-range.
 
     The ``lifetime`` parameter specifies how long a key may be used
     before rolling over. For convenience, TTL-style time-unit suffixes
