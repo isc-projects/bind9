@@ -21,7 +21,7 @@ pytestmark = DNSSEC_PY_MARK
 
 
 def bootstrap():
-    sub = Zone("sub.nsec3-iter-too-many", NS3, signed=False)
+    sub = Zone("sub.nsec3-iter-too-many", NS3)
     sub.configure()
 
     parent = Zone("nsec3-iter-too-many", NS2, signed=True)

@@ -69,7 +69,7 @@ def bootstrap():
     by the custom server) and, via a PythonZoneKey attached to the Zone, as
     the DS that delegationtrap. (signed by dnssec-signzone) delegates to.
     """
-    attack = Zone("attack.delegationtrap", ANS4, signed=False)
+    attack = Zone("attack.delegationtrap", ANS4)
     attack_key = PythonZoneKey.generate(attack, alg=ECDSAP256SHA256)
     attack_key.write_private_key_pem("ans4/attack_delegationtrap.pem")
     attack.keys = [attack_key]
