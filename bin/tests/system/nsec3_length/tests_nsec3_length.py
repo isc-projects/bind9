@@ -9,23 +9,18 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-# pylint: disable=redefined-outer-name,unused-import
-
 import dns.message
 
 import isctest
 
 pytestmark = isctest.mark.with_ecdsa_deterministic
 
-ZONES = {
-    "evil.test",
-}
-
 
 def bootstrap():
-    return {
-        "zones": ZONES,
-    }
+    zone = isctest.zone.Zone("evil.test.", isctest.template.ANS1, signed=True)
+    zone.configure(csk=True, nsec3=isctest.zone.Nsec3Params(optout=True))
+
+    return {"trust_anchors": zone.trust_anchors()}
 
 
 def test_nsec3_invalid_length():
