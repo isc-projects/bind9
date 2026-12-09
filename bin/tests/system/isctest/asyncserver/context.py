@@ -160,7 +160,7 @@ class QueryContext:
             assert keys
             key = keys[0]
 
-        one_hour_ago = datetime.datetime.now() - datetime.timedelta(hours=1)
+        one_hour_ago = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
         signature = dns.dnssec.sign(
             signed,
             key.private_key,
