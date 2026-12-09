@@ -104,18 +104,15 @@ class RootNsHandler(ResponseHandler):
         yield DnsResponseSend(qctx.response, authoritative=True)
 
 
-class ZoneVersionHandler(ResponseHandler):
+class ZoneVersionHandler(SingleResponseHandler):
     matcher = Qname("zoneversion.")
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        qctx.response.authority.append(soa("."))
-        zoneversion_opt = dns.edns.GenericOption(
+    authority = [soa(".")]
+    authoritative = False
+    edns_options = [
+        dns.edns.GenericOption(
             dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
         )
-        qctx.response.use_edns(edns=0, options=[zoneversion_opt])
-        yield DnsResponseSend(qctx.response, authoritative=False)
+    ]
 
 
 class Ns2Delegation(DelegationHandler):
