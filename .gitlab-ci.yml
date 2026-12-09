@@ -449,6 +449,10 @@ stages:
   <<: *base_image
   stage: performance
   rules:
+    - if: '$CI_PROJECT_NAMESPACE != "isc-projects" && $CI_PROJECT_NAMESPACE != "isc-private"'
+      when: never
+    - if: '$CI_MERGE_REQUEST_SOURCE_PROJECT_ID != $CI_MERGE_REQUEST_PROJECT_ID'
+      when: never
     - if: '$CI_MERGE_REQUEST_DIFF_BASE_SHA != null'
       variables:
         BASELINE: '$CI_MERGE_REQUEST_DIFF_BASE_SHA'
