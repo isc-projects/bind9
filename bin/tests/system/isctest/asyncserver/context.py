@@ -17,6 +17,7 @@ import datetime
 import enum
 
 import dns.dnssec
+import dns.edns
 import dns.flags
 import dns.message
 import dns.name
@@ -106,6 +107,16 @@ class QueryContext:
             self._initialized_response_with_zone_data = copy.deepcopy(self.response)
         else:
             self._initialized_response = copy.deepcopy(self.response)
+
+    def add_edns_options(self, *options: dns.edns.Option) -> None:
+        """
+        Add EDNS options to the response, keeping the rest of its OPT record.
+        """
+        opt = self.response.opt
+        assert opt, "add_edns_options() needs a response with EDNS"
+        rdata = opt[0].replace(options=(*self.response.options, *options))
+        opt.clear()
+        opt.add(rdata)
 
     def get_rrsig(
         self, rrset: dns.rrset.RRset, /, node: dns.node.Node | None = None
