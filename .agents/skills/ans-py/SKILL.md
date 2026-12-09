@@ -427,10 +427,10 @@ family of names it answers for:
 
 Every `if` inside `get_responses()` is suspect.  A branch on anything
 the matcher could have decided, the query's type, name or protocol, a
-label of the name, an EDNS option, what the zone holds for the name,
-or how many queries came before, is dispatch, and dispatch is the
-matcher's job: each branch becomes its own handler with the criterion
-in its `matcher`, installed before the general one so that
+header or EDNS flag, a label of the name, an EDNS option, what the zone
+holds for the name, or how many queries came before, is dispatch, and
+dispatch is the matcher's job: each branch becomes its own handler with
+the criterion in its `matcher`, installed before the general one so that
 first-match-wins routes to it, and a branch that only passed the
 prepared response through is dropped and falls through to it.  What
 stays inside `get_responses()` is the shaping of the responses the

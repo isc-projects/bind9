@@ -406,7 +406,9 @@ behavior also makes it easier to follow the idea behind each test.
 A handler declares the queries it handles in its `matcher`, built from the
 matchers in `isctest/asyncserver/matchers.py` (`Qname`, `Qtype`, `Domain`,
 `Flags`, ...) combined with `&`, `|` and `~`; the first installed handler
-whose matcher matches a query handles it.  Please see
+whose matcher matches a query handles it.  `Flags` takes header and EDNS
+flags alike: `Flags(dns.flags.DO)` matches the queries that ask for DNSSEC
+records.  Please see
 `isctest/asyncserver/handlers.py` for up-to-date information on available handler classes
 and existing `ans.py` files for how they can be used in practice.  Consult the
 log files (`ans.run`) in case a query is not matched by its intended handler.
