@@ -150,6 +150,7 @@ class QueryContext:
         signed: dns.rrset.RRset,
         /,
         key: SigningKey | None = None,
+        signer: dns.name.Name | None = None,
         bogus: bool = False,
     ) -> dns.rrset.RRset:
         assert self.zone
@@ -164,7 +165,7 @@ class QueryContext:
         signature = dns.dnssec.sign(
             signed,
             key.private_key,
-            key.zone,
+            signer or key.zone,
             key.dnskey[0],
             inception=one_hour_ago,
             lifetime=86400,
