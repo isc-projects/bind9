@@ -66,6 +66,7 @@ EXTRA_DIST =					\
 	_ext/namedconf.py			\
 	_ext/rndcconf.py			\
 	_static/custom.css			\
+	_templates/layout.html			\
 	../changelog/*.rst			\
 	../dnssec-guide				\
 	../misc/options				\
