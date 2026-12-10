@@ -18,6 +18,7 @@ any wire order (#5985, #6369).
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
+import pytest
 
 from dnssec_py.common import DNSSEC_PY_MARK
 from isctest.template import ANS5
@@ -103,6 +104,7 @@ def _check_forged_answer(server, qname):
     return response
 
 
+@pytest.mark.asyncserver_test
 def test_malicious_findnoqname_addnoqname_mismatch(ans5):
     # #5985: signed NSEC followed by unsigned NSEC3
     response = _check_forged_answer(ans5, ATTACK)
@@ -114,6 +116,7 @@ def test_malicious_findnoqname_addnoqname_mismatch(ans5):
     )
 
 
+@pytest.mark.asyncserver_test
 def test_malicious_nsec3_then_unsigned_nsec(ans5):
     # #6369: signed NSEC3 followed by unsigned NSEC
     response = _check_forged_answer(ans5, ATTACK_NSEC3)
@@ -125,6 +128,7 @@ def test_malicious_nsec3_then_unsigned_nsec(ans5):
     )
 
 
+@pytest.mark.asyncserver_test
 def test_malicious_both_signed(ans5):
     # both denial types signed, non-covering NSEC first
     response = _check_forged_answer(ans5, ATTACK_BOTH)
