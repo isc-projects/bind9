@@ -34,6 +34,7 @@ import pytest
 
 from dnssec_py.common import DNSSEC_PY_MARK
 from isctest.hypothesis.strategies import dns_names, sampled_from
+from isctest.instance import NamedInstance
 from isctest.template import NS2, zones
 from isctest.zone import Nsec3Params, Zone, configure_root
 
@@ -62,8 +63,6 @@ def bootstrap():
 
 
 SUFFIX = dns.name.from_text("nsec3-answer.")
-AUTH = "10.53.0.2"
-RESOLVER = "10.53.0.9"
 TIMEOUT = 5
 ZONE = isctest.name.ZoneAnalyzer.read_path(
     Path(os.environ["srcdir"]) / "dnssec_py/ns2/zones/nsec3-answer.db",
@@ -83,43 +82,44 @@ def is_related_to_any(
     return False
 
 
+@pytest.fixture(name="server", scope="module", params=["ns2", "ns9"])
+def server_fixture(request, servers) -> NamedInstance:
+    return servers[request.param]
+
+
 def do_test_query(
-    qname: dns.name.Name, qtype: dns.rdatatype.RdataType, server: str, named_port: int
+    qname: dns.name.Name, qtype: dns.rdatatype.RdataType, server: NamedInstance
 ) -> tuple[dns.message.QueryMessage, "NSEC3Checker"]:
     query = dns.message.make_query(qname, qtype, use_edns=True, want_dnssec=True)
-    response = isctest.query.tcp(query, server, named_port, timeout=TIMEOUT)
+    response = isctest.query.tcp(query, server.ip, timeout=TIMEOUT)
     isctest.check.is_response_to(response, query)
     assert response.rcode() in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN)
     return response, NSEC3Checker(response)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(
     qname=sampled_from(
         sorted(ZONE.reachable - ZONE.get_names_with_type(dns.rdatatype.CNAME))
     )
 )
-def test_nodata(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_nodata(server: NamedInstance, qname: dns.name.Name) -> None:
     """
     An existing name, no wildcards, but a query type for RRset which does not exist
     """
-    _, nsec3check = do_test_query(qname, dns.rdatatype.HINFO, server, named_port)
+    _, nsec3check = do_test_query(qname, dns.rdatatype.HINFO, server)
     check_nodata(qname, nsec3check)
 
 
-@pytest.mark.parametrize("server", [pytest.param(AUTH, id="ns2")])
 @given(
     qname=dns_names(
         suffix=(ZONE.delegations - ZONE.get_names_with_type(dns.rdatatype.DS))
     )
 )
-def test_nodata_ds(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_nodata_ds(ns2: NamedInstance, qname: dns.name.Name) -> None:
     """
     Auth sends proof of nonexistance with referral without DS RR. Opt-out is not supported.
     """
-    response, nsec3check = do_test_query(qname, dns.rdatatype.HINFO, server, named_port)
+    response, nsec3check = do_test_query(qname, dns.rdatatype.HINFO, ns2)
 
     nsrr = None
     for rrset in response.authority:
@@ -153,11 +153,8 @@ def assume_nx_and_no_delegation(qname: dns.name.Name) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=dns_names(suffix=SUFFIX))
-def test_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_nxdomain(server: NamedInstance, qname: dns.name.Name) -> None:
     """
     A real NXDOMAIN, no wildcards involved
     """
@@ -165,19 +162,16 @@ def test_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> None:
     wname = ZONE.source_of_synthesis(qname)
     assume(wname not in ZONE.reachable_wildcards)
 
-    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server, named_port)
+    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server)
     check_nxdomain(qname, nsec3check)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=sampled_from(sorted(ZONE.get_names_with_type(dns.rdatatype.CNAME))))
-def test_cname_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_cname_nxdomain(server: NamedInstance, qname: dns.name.Name) -> None:
     """
     CNAME which terminates by NXDOMAIN, no wildcards involved
     """
-    response, nsec3check = do_test_query(qname, dns.rdatatype.A, server, named_port)
+    response, nsec3check = do_test_query(qname, dns.rdatatype.A, server)
     chain = response.resolve_chaining()
     assume_nx_and_no_delegation(chain.canonical_name)
 
@@ -187,17 +181,14 @@ def test_cname_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> N
     check_nxdomain(chain.canonical_name, nsec3check)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=dns_names(suffix=ZONE.get_names_with_type(dns.rdatatype.DNAME)))
-def test_dname_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_dname_nxdomain(server: NamedInstance, qname: dns.name.Name) -> None:
     """
     DNAME which terminates by NXDOMAIN, no wildcards involved
     """
     assume(qname not in ZONE.reachable)
 
-    response, nsec3check = do_test_query(qname, dns.rdatatype.A, server, named_port)
+    response, nsec3check = do_test_query(qname, dns.rdatatype.A, server)
     chain = response.resolve_chaining()
     assume_nx_and_no_delegation(chain.canonical_name)
 
@@ -207,17 +198,14 @@ def test_dname_nxdomain(server: str, qname: dns.name.Name, named_port: int) -> N
     check_nxdomain(chain.canonical_name, nsec3check)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=dns_names(suffix=ZONE.ents))
-def test_ents(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_ents(server: NamedInstance, qname: dns.name.Name) -> None:
     """
     ENT can have a wildcard under it
     """
     assume_nx_and_no_delegation(qname)
 
-    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server, named_port)
+    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server)
 
     wname = ZONE.source_of_synthesis(qname)
     # does qname match a wildcard under ENT?
@@ -227,31 +215,25 @@ def test_ents(server: str, qname: dns.name.Name, named_port: int) -> None:
         check_nxdomain(qname, nsec3check)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=dns_names(suffix=ZONE.reachable_wildcard_parents))
-def test_wildcard_synthesis(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_wildcard_synthesis(server: NamedInstance, qname: dns.name.Name) -> None:
     assume(qname not in ZONE.all_existing_names)
 
     wname = ZONE.source_of_synthesis(qname)
     assume(wname in ZONE.reachable_wildcards)
 
-    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server, named_port)
+    _, nsec3check = do_test_query(qname, dns.rdatatype.A, server)
     check_wildcard_synthesis(qname, nsec3check)
 
 
-@pytest.mark.parametrize(
-    "server", [pytest.param(AUTH, id="ns2"), pytest.param(RESOLVER, id="ns9")]
-)
 @given(qname=dns_names(suffix=ZONE.reachable_wildcard_parents))
-def test_wildcard_nodata(server: str, qname: dns.name.Name, named_port: int) -> None:
+def test_wildcard_nodata(server: NamedInstance, qname: dns.name.Name) -> None:
     assume(qname not in ZONE.all_existing_names)
 
     wname = ZONE.source_of_synthesis(qname)
     assume(wname in ZONE.reachable_wildcards)
 
-    _, nsec3check = do_test_query(qname, dns.rdatatype.AAAA, server, named_port)
+    _, nsec3check = do_test_query(qname, dns.rdatatype.AAAA, server)
     check_wildcard_nodata(qname, nsec3check)
 
 
