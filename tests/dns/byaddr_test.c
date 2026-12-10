@@ -93,7 +93,52 @@ ISC_RUN_TEST_IMPL(byaddr_parseptrname) {
 	}
 }
 
+ISC_RUN_TEST_IMPL(byaddr_parseptrname_partial) {
+	struct {
+		const char *ptrname;
+		bool partial;
+	} tests[] = {
+		{ "04.23.5.in-addr.arpa.", false },
+		{ "00.23.5.in-addr.arpa.", false },
+		{ "000.23.5.in-addr.arpa.", false },
+		{ "001.23.5.in-addr.arpa.", false },
+		{ "0.168.192.in-addr.arpa.", true },
+		{ "0.168.255.in-addr.arpa.", true },
+		{ "0.168.256.in-addr.arpa.", false },
+		{ "192.in-addr.arpa.", true },
+		{ "0.168.192.inn-addr.arpa.", false },
+		{ "0.168.192.in-addr.", false },
+		{ "e.f.ip6.arpa.", true },
+		{ "e.f.ip6.", false },
+		{ "e.f.ip6.arpaa.", false },
+		{ "g.f.ip6.arpa.", false },
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(tests); i++) {
+		int result;
+		char bdata[128];
+		isc_buffer_t b;
+		isc_netaddr_t addr;
+		dns_name_t name;
+
+		isc_buffer_init(&b, bdata, sizeof(bdata));
+		dns_name_init(&name);
+		dns_name_setbuffer(&name, &b);
+		dns_name_fromstring(&name, tests[i].ptrname, NULL, 0, NULL);
+
+		result = dns_byaddr_parseptrname(&name, &addr);
+		assert_int_equal(result, tests[i].partial ? DNS_R_PARTIALMATCH
+							  : ISC_R_FAILURE);
+
+		dns_name_invalidate(&name);
+		isc_buffer_clear(&b);
+		isc_netaddr_totext(&addr, &b);
+		isc_buffer_putuint8(&b, 0);
+	}
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY(byaddr_parseptrname)
+ISC_TEST_ENTRY(byaddr_parseptrname_partial)
 ISC_TEST_LIST_END
 ISC_TEST_MAIN
