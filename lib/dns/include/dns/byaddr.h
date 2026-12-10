@@ -63,4 +63,7 @@ dns_byaddr_parseptrname(const dns_name_t *name, isc_netaddr_t *addr);
  *
  * \li	'name' is a valid name.
  * \li  'addr' is a valid object
+ *
+ * Returns `DNS_R_PARTIALMATCH` if the name doesn't match an address but a valid
+ * address prefix.
  */

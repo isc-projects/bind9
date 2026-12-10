@@ -172,6 +172,23 @@ def test_synthrecord_forward_nodata(qname, qtype, rcode):
             dns.rcode.NXDOMAIN,
         ),
         (
+            "f.a.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.e.f.a.c.e.f.a.c.ip6.arpa.",
+            "PTR",
+            dns.rcode.NOERROR,
+        ),
+        (
+            "g.a.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.e.f.a.c.e.f.a.c.ip6.arpa.",
+            "PTR",
+            dns.rcode.NXDOMAIN,
+        ),
+        (
+            "f.a.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.e.f.a.c.e.f.a.c.ip6.brpa.",
+            "PTR",
+            dns.rcode.REFUSED,
+        ),
+        ("0.53.10.in-addr.arpa", "A", dns.rcode.NOERROR),
+        ("0.53.10.in-addr.brpa", "A", dns.rcode.REFUSED),
+        (
             "e.f.a.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.e.f.a.c.f.e.e.b.ip6.arpa",
             "PTR",
             dns.rcode.REFUSED,
@@ -191,6 +208,9 @@ def test_synthrecord_forward_nodata(qname, qtype, rcode):
         ("1.53.10.in-addr.arpa", "AAAA", dns.rcode.NOERROR),
         ("6.1.168.192.in-addr.arpa", "A", dns.rcode.NOERROR),
         ("5.1.168.192.in-addr.arpa", "A", dns.rcode.NOERROR),
+        ("256.1.168.192.in-addr.arpa", "A", dns.rcode.NOERROR),
+        ("256.2.168.192.in-addr.arpa", "A", dns.rcode.NXDOMAIN),
+        ("5.256.168.192.in-addr.arpa", "A", dns.rcode.NXDOMAIN),
         (
             "e.f.a.c.e.f.a.c.ip6.arpa",
             "PTR",
@@ -488,11 +508,11 @@ def test_sythforward_arpa_v6_nxdomain_unallowednet(domain):
         suffix=dns.name.from_text("a.e.f.a.c.e.f.a.c.ip6.arpa."), max_labels=34
     )
 )
-def test_sythreverse_arpa_v6_nxdomain_toofewlabels(domain):
+def test_sythreverse_arpa_v6_toofewlabels(domain):
     query = isctest.query.create(domain, "PTR")
     res = isctest.query.udp(query, SERVER)
     assert len(res.answer) == 0
-    assert res.rcode() == dns.rcode.NXDOMAIN
+    assert res.rcode() == dns.rcode.NOERROR or res.rcode() == dns.rcode.NXDOMAIN
 
 
 @given(
@@ -500,7 +520,7 @@ def test_sythreverse_arpa_v6_nxdomain_toofewlabels(domain):
         suffix=dns.name.from_text("e.f.a.c.e.f.a.c.ip6.arpa."), min_labels=36
     )
 )
-def test_sythreverse_arpa_v6_nxdomain_toomanylabels(domain):
+def test_sythreverse_arpa_v6_toomanylabels(domain):
     query = isctest.query.create(domain, "PTR")
     res = isctest.query.udp(query, SERVER)
     assert len(res.answer) == 0

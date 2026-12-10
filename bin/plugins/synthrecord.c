@@ -331,6 +331,9 @@ synthrecord_reverse(synthrecord_t *inst, query_ctx_t *qctx,
 			      ISC_LOG_DEBUG(10),
 			      "synthrecord ptr parsing error %s",
 			      isc_result_totext(result));
+		if (result == DNS_R_PARTIALMATCH) {
+			goto noerror;
+		}
 		return NS_HOOK_CONTINUE;
 	}
 
@@ -341,15 +344,7 @@ synthrecord_reverse(synthrecord_t *inst, query_ctx_t *qctx,
 	if (qctx->qtype != dns_rdatatype_ptr &&
 	    qctx->qtype != dns_rdatatype_any)
 	{
-		/*
-		 * The name is a candidate for a synthetic record, but the
-		 * type is not PTR. So, from protocol perspective, a record
-		 * with this name "exists", even if there is no answer
-		 * here.
-		 */
-		qctx->client->message->rcode = dns_rcode_noerror;
-		*resp = ns_query_done(qctx);
-		return NS_HOOK_RETURN;
+		goto noerror;
 	}
 
 	isc_buffer_init(&anameb, anamebdata, sizeof(anamebdata));
@@ -373,6 +368,11 @@ synthrecord_reverse(synthrecord_t *inst, query_ctx_t *qctx,
 				     dns_rdatatype_ptr);
 	*resp = result;
 
+	return NS_HOOK_RETURN;
+
+noerror:
+	qctx->client->message->rcode = dns_rcode_noerror;
+	*resp = ns_query_done(qctx);
 	return NS_HOOK_RETURN;
 }
 
