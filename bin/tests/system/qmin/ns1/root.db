@@ -31,3 +31,6 @@ ns2.stale.		A	10.53.0.2
 
 in-addr.arpa.		NS	ns5.in-addr.arpa.
 ns5.in-addr.arpa.	A	10.53.0.5
+
+deep.			NS	ns.deep.
+ns.deep.		A	10.53.0.5

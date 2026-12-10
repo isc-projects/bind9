@@ -10383,25 +10383,13 @@ log_fetch(const dns_name_t *name, dns_rdatatype_t type) {
 		      "fetch: %s/%s", namebuf, typebuf);
 }
 
+/*
+ * Apply the QNAME minimization limits to 'fctx->qmin_labels'.  This needs
+ * to be done every time 'fctx->qmin_labels' is advanced, no matter whether
+ * the previous name was queried for or skipped.
+ */
 static void
-fctx_minimize_qname(fetchctx_t *fctx) {
-	isc_result_t result;
-	unsigned int dlabels, nlabels;
-	dns_name_t name;
-
-	REQUIRE(VALID_FCTX(fctx));
-
-	dns_name_init(&name);
-
-	dlabels = dns_name_countlabels(fctx->qmin.dcname);
-	nlabels = dns_name_countlabels(fctx->name);
-
-	if (dlabels > fctx->qmin_labels) {
-		fctx->qmin_labels = dlabels + 1;
-	} else {
-		fctx->qmin_labels++;
-	}
-
+fctx_limit_qmin_labels(fetchctx_t *fctx, unsigned int nlabels) {
 	if (fctx->ip6arpaskip) {
 		/*
 		 * For ip6.arpa we want to skip some of the labels, with
@@ -10427,8 +10415,34 @@ fctx_minimize_qname(fetchctx_t *fctx) {
 			fctx->qmin_labels = nlabels;
 		}
 	} else if (fctx->qmin_labels > DNS_QMIN_MAXLABELS) {
+		/*
+		 * This is too much and might use too much CPU cycles/DB
+		 * lookups. Disable qminimization.
+		 */
 		fctx->qmin_labels = DNS_NAME_MAXLABELS;
 	}
+}
+
+static void
+fctx_minimize_qname(fetchctx_t *fctx) {
+	isc_result_t result;
+	unsigned int dlabels, nlabels;
+	dns_name_t name;
+
+	REQUIRE(VALID_FCTX(fctx));
+
+	dns_name_init(&name);
+
+	dlabels = dns_name_countlabels(fctx->qmin.dcname);
+	nlabels = dns_name_countlabels(fctx->name);
+
+	if (dlabels > fctx->qmin_labels) {
+		fctx->qmin_labels = dlabels + 1;
+	} else {
+		fctx->qmin_labels++;
+	}
+
+	fctx_limit_qmin_labels(fctx, nlabels);
 
 	if (fctx->qmin_labels <= nlabels) {
 		dns_rdataset_t rdataset;
@@ -10457,6 +10471,18 @@ fctx_minimize_qname(fetchctx_t *fctx) {
 			case DNS_R_NCACHENXDOMAIN:
 			case DNS_R_NCACHENXRRSET:
 				fctx->qmin_labels++;
+
+				/*
+				 * The QNAME minimization limit must be
+				 * recalculated for every label, including after
+				 * a database lookup response of cached
+				 * empty non-terminals (and not only
+				 * after network queries). Otherwise, an
+				 * attacker could query very long names that
+				 * trigger orders of magnitude more database
+				 * lookups, consuming far more CPU.
+				 */
+				fctx_limit_qmin_labels(fctx, nlabels);
 				continue;
 			default:
 				break;
@@ -10481,8 +10507,9 @@ fctx_minimize_qname(fetchctx_t *fctx) {
 	isc_log_write(DNS_LOGCATEGORY_RESOLVER, DNS_LOGMODULE_RESOLVER,
 		      ISC_LOG_DEBUG(5),
 		      "QNAME minimization - %s minimized, qmintype %d "
-		      "qminname %s",
-		      fctx->minimized ? "" : "not", fctx->qmintype, domainbuf);
+		      "qminname %s - fctx->qmin_labels/nlabels=%u/%u",
+		      fctx->minimized ? "" : "not", fctx->qmintype, domainbuf,
+		      fctx->qmin_labels, nlabels);
 }
 
 static isc_result_t
