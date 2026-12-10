@@ -130,7 +130,7 @@ def test_malicious_nsec3_then_unsigned_nsec(ans5):
 
 @pytest.mark.asyncserver_test
 def test_malicious_both_signed(ans5):
-    # both denial types signed, non-covering NSEC first
+    # both denial types signed, covering NSEC3 first
     response = _check_forged_answer(ans5, ATTACK_BOTH)
     _check_proof(
         response, f"{LOWEST_NSEC3_HASH}.{ZONE}", dns.rdatatype.NSEC, signed=True
@@ -181,7 +181,7 @@ def test_resolver_nsec3_then_unsigned_nsec(ns9):
 
 def test_resolver_keeps_selected_proof(ns9):
     # both denial types signed: the covering NSEC3 was selected, not the
-    # NSEC that comes first in wire order
+    # NSEC that comes last in wire order
     _check_cached_proof(
         ns9,
         ATTACK_BOTH,
