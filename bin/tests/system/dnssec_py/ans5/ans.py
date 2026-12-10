@@ -121,24 +121,32 @@ class SignedNsec3UnsignedNsecHandler(ForgedWildcardAnswerHandler):
 
 class BothSignedHandler(ForgedWildcardAnswerHandler):
     """
-    Both denial types are signed at the proof owner.  The NSEC comes first
-    in wire order but does not cover the qname; the NSEC3 does, so
-    findnoqname() selects the NSEC3 and the cache must keep that choice
-    rather than the first signed pair.
+    Both denial types are signed at the proof owner, but only the NSEC3
+    covers the qname, so findnoqname() selects the NSEC3.
+
+    NOTE: Keep the NSEC3 first and the NSEC last.  Before #6369, the
+    cache ignored the choice of findnoqname() and stored the last proof
+    at the owner instead.  Here, the last proof is the NSEC.  A resolver
+    with that bug would therefore serve the NSEC, and
+    test_resolver_keeps_selected_proof would fail.
+
+    If the order were reversed, the last proof would be the NSEC3.  The
+    buggy resolver would then serve the correct proof by accident, and
+    test_resolver_keeps_selected_proof would pass despite the bug.
     """
 
     matcher = Qname(f"both.{ZONE}") & Qtype(dns.rdatatype.A)
 
     def proof(self, qctx: QueryContext) -> list[dns.rrset.RRset]:
+        nsec3_rrset = nsec3(f"{LOWEST_NSEC3_HASH}.{ZONE}", HIGHEST_NSEC3_HASH)
         nsec_rrset = nsec(
             f"{LOWEST_NSEC3_HASH}.{ZONE}", f"{SECOND_LOWEST_NSEC3_HASH}.{ZONE}"
         )
-        nsec3_rrset = nsec3(f"{LOWEST_NSEC3_HASH}.{ZONE}", HIGHEST_NSEC3_HASH)
         return [
-            nsec_rrset,
-            garbage_rrsig(qctx, nsec_rrset),
             nsec3_rrset,
             garbage_rrsig(qctx, nsec3_rrset),
+            nsec_rrset,
+            garbage_rrsig(qctx, nsec_rrset),
         ]
 
 
