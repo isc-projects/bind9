@@ -26,22 +26,24 @@ from isctest.zone import Zone, configure_root
 
 import isctest
 
+ZONE = "sibling-ds."
+
 pytestmark = DNSSEC_PY_MARK
 
 
 def bootstrap():
     # Child zone on ns2 — the test queries a.child.sibling-ds which
     # resolves to the default template A record (10.0.0.1).
-    child = Zone("child.sibling-ds", NS2)
+    child = Zone(f"child.{ZONE}", NS2)
     child.configure()
 
     # Sibling zone on ns2 — exists so the sibling DS in the referral
     # refers to a real delegation.
-    sibling = Zone("sibling.sibling-ds", NS2)
+    sibling = Zone(f"sibling.{ZONE}", NS2)
     sibling.configure()
 
     # Parent zone rendered into ans4/.
-    parent = Zone("sibling-ds", ANS4)
+    parent = Zone(ZONE, ANS4)
     parent.delegations = [child, sibling]
     parent.configure()
 
@@ -60,7 +62,7 @@ def test_sibling_ds_rejected(ns9):
     """
     log_ds_mismatch = Re(r"DS doesn't match the delegation owner name")
 
-    msg = isctest.query.create("a.child.sibling-ds.", "A")
+    msg = isctest.query.create(f"a.child.{ZONE}", "A")
 
     with ns9.watch_log_from_here() as watcher:
         res = isctest.query.tcp(msg, ns9.ip)
