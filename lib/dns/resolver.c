@@ -5094,6 +5094,14 @@ fctx__create(dns_resolver_t *res, isc_loop_t *loop, const dns_name_t *name,
 				fctx->now, findoptions, true, true,
 				&fctx->delegset);
 			if (result != ISC_R_SUCCESS) {
+				/*
+				 * No usable zone cut was found. This
+				 * can occur when the resolver is also
+				 * authoritative for a zone, and the zone
+				 * is not loaded or doesn't have a
+				 * delegation for qname.
+				 */
+				result = DNS_R_SERVFAIL;
 				goto cleanup_nameservers;
 			}
 
