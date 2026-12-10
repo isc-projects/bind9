@@ -1937,7 +1937,8 @@ it rather than building it by hand: the prepared response, or the zone's
 own records and signatures from `qctx.zone` and `qctx.get_rrsig()`, TTLs
 included, with only what the attack needs changed.  A record the zone
 does not hold is built and signed with `qctx.sign()`, with a key from
-`qctx.keys` when another zone's key must sign it, and `bogus=True` for a
+`qctx.keys` when another zone's key must sign it, `signer=` when the
+signature must name a zone other than the key's, and `bogus=True` for a
 signature that must not verify.  A server whose behavior is the signed
 zone plus one wrong thing is a signed zone file and one handler that
 edits the prepared response.
