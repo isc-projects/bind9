@@ -79,7 +79,7 @@ def auth(
     qname: str, qtype: dns.rdatatype.RdataType = dns.rdatatype.A
 ) -> dns.message.Message:
     msg = isctest.query.create(qname, qtype, rd=False)
-    return isctest.query.udp(msg, ANS1.ip, timeout=3, attempts=3)
+    return isctest.query.tcp(msg, ANS1.ip, timeout=3, attempts=1)
 
 
 def resolve(qname: str) -> dns.message.Message:
