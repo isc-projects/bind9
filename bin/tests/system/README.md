@@ -485,10 +485,11 @@ prepared response carries the RRSIGs, the DS records at delegations, and the
 NSEC or NSEC3 records proving non-existence, wildcard expansion and empty
 non-terminals, Opt-Out and closest-encloser proofs included.  A handler that
 forges records of its own signs them with `qctx.sign(rrset)` (any key from
-`qctx.keys`, or `bogus=True` for an invalid signature), reads a stored
-signature with `qctx.get_rrsig(rrset)` and adds denial-of-existence records
-with the `qctx.nsecx.prove_*()` methods; see `isctest/asyncserver/dnssec.py`
-and the tests under `isctest/asyncserver/tests/dnssec/`.
+`qctx.keys`, `signer=` to name another zone as the signer, or `bogus=True`
+for an invalid signature), reads a stored signature with `qctx.get_rrsig(rrset)`
+and adds denial-of-existence records with the `qctx.nsecx.prove_*()` methods;
+see `isctest/asyncserver/dnssec.py` and the tests under
+`isctest/asyncserver/tests/dnssec/`.
 
 **NOTE:** For returning static responses, subclassing `SingleResponseHandler` is
 strongly recommended instead of implementing the `get_responses()` generator
