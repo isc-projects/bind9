@@ -9,24 +9,40 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-"""
-Custom authoritative server (ans4) for the dnssec_py suite.
+from collections.abc import AsyncGenerator
 
-Per-domain response handlers live one-per-module in sibling *_ans.py files
-(e.g. rrsig_labels_signer_ans.py); this loader installs each into a single
-AsyncDnsServer.  Keeping each domain's crafted-response logic in its own
-file bounds its scope as the server accrues unrelated domains.
-"""
+import dns.rdatatype
 
-from dnssec_py.ans4 import sibling_ds_ans
-from isctest.asyncserver import AsyncDnsServer
+from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
+from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.matchers import Domain
+
+from ..dnssec_py_ans import rrset
+
+ZONE = "sibling-ds."
+
+
+class SiblingDsReferralHandler(ResponseHandler):
+    """
+    Add a DS record for sibling.ZONE to the referrals for child.ZONE, which
+    the zone data already answers with the NS delegation and its glue.  The
+    resolver should reject the referral because the DS owner name does not
+    match the delegation (NS) name.
+    """
+
+    matcher = Domain(f"child.{ZONE}")
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        ds_rrset = rrset(f"sibling.{ZONE}", dns.rdatatype.DS, f"0 8 2 {'00' * 32}")
+        qctx.response.authority.append(ds_rrset)
+        yield DnsResponseSend(qctx.response)
 
 
 def main() -> None:
     server = AsyncDnsServer()
-
-    server.install_response_handlers(sibling_ds_ans.SiblingDsInjectionHandler())
-
+    server.install_response_handlers(SiblingDsReferralHandler())
     server.run()
 
 
