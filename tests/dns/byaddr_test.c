@@ -112,6 +112,45 @@ ISC_RUN_TEST_IMPL(byaddr_parseptrname_partial) {
 		{ "e.f.ip6.", false },
 		{ "e.f.ip6.arpaa.", false },
 		{ "g.f.ip6.arpa.", false },
+		{ "a.c.d.c.ip6.arpa.", true },
+		/* Empty prefixes */
+		{ "in-addr.arpa.", true },
+		{ "ip6.arpa.", true },
+		/* Case insensitivity */
+		{ "0.168.192.IN-ADDR.ARPA.", true },
+		{ "E.F.IP6.ARPA.", true },
+		/* IPv4 octet boundaries */
+		{ "255.in-addr.arpa.", true },
+		{ "256.in-addr.arpa.", false },
+		{ "25a.in-addr.arpa.", false },
+		{ "a.168.192.in-addr.arpa.", false },
+		{ "1234.168.192.in-addr.arpa.", false },
+		/* IPv4 names with too many labels */
+		{ "5.4.3.2.1.in-addr.arpa.", false },
+		/* IPv4 name with as many labels as a full IPv6 name */
+		{ "1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1."
+		  "1.1.in-addr.arpa.",
+		  false },
+		/* IPv6 prefixes with as many labels as a full IPv4 name */
+		{ "4.3.2.1.ip6.arpa.", true },
+		{ "a.b.c.g.ip6.arpa.", false },
+		{ "a.b.cc.d.ip6.arpa.", false },
+		/* IPv6 prefixes around the IPv4 label count */
+		{ "c.d.c.ip6.arpa.", true },
+		{ "b.a.c.d.c.ip6.arpa.", true },
+		/* IPv6 multi-character label */
+		{ "ab.f.ip6.arpa.", false },
+		/* Longest IPv6 prefix (31 nibbles) */
+		{ "f.a.c.3.2.1.0.e.f.a.c.7.6.5.4.1.1.1.1.0.0.0.0.0.0.0.0.1.2.e."
+		  "f.ip6.arpa.",
+		  true },
+		{ "f.a.c.3.2.1.0.e.f.a.c.7.6.5.4.1.1.1.1.0.0.0.0.0.0.0.0.1.2.e."
+		  "g.ip6.arpa.",
+		  false },
+		/* IPv6 name with too many labels (33 nibbles) */
+		{ "0.e.f.a.c.3.2.1.0.e.f.a.c.7.6.5.4.1.1.1.1.0.0.0.0.0.0.0.0.1."
+		  "2.e.f.ip6.arpa.",
+		  false },
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(tests); i++) {

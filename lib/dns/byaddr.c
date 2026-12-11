@@ -87,11 +87,56 @@ dns_byaddr_createptrname(const isc_netaddr_t *address, dns_name_t *name) {
 }
 
 static isc_result_t
+valid_ipv4prefix(const dns_name_t *name, size_t nlabels) {
+	/* Too many labels? */
+	if (nlabels >= 4 + 3) {
+		return ISC_R_FAILURE;
+	}
+
+	/* Are the labels valid reverse octets? */
+	for (size_t i = 0, j = 0; i < nlabels - 3; i++) {
+		size_t length = name->ndata[j++];
+		bool test_25x = false;
+		unsigned char c;
+
+		/* At most 3 characters, with no leading zeroes. */
+		if (length > 3 || (length > 1 && name->ndata[j] == '0')) {
+			return ISC_R_FAILURE;
+		}
+
+		switch (length) {
+		case 3:
+			c = name->ndata[j++];
+			if (c < '1' || c > '2') {
+				return ISC_R_FAILURE;
+			}
+			test_25x = c == '2';
+			FALLTHROUGH;
+		case 2:
+			c = name->ndata[j++];
+			if (c < '0' || c > '9' || (test_25x && c > '5')) {
+				return ISC_R_FAILURE;
+			}
+			test_25x = test_25x && c == '5';
+			FALLTHROUGH;
+		case 1:
+			c = name->ndata[j++];
+			if (c < '0' || c > '9' || (test_25x && c > '5')) {
+				return ISC_R_FAILURE;
+			}
+			break;
+		}
+	}
+	return DNS_R_PARTIALMATCH;
+}
+
+static isc_result_t
 parseptrnamev4(const dns_name_t *name, isc_netaddr_t *addr) {
 	isc_buffer_t b;
+	size_t nlabels = dns_name_countlabels(name);
 
-	if (!dns_name_issubdomain(name, dns_inaddrarpa)) {
-		return ISC_R_FAILURE;
+	if (nlabels != 7) {
+		return valid_ipv4prefix(name, nlabels);
 	}
 
 	*addr = (isc_netaddr_t){ .family = AF_INET };
@@ -129,12 +174,34 @@ parseptrnamev4(const dns_name_t *name, isc_netaddr_t *addr) {
 }
 
 static isc_result_t
+valid_ipv6prefix(const dns_name_t *name, size_t nlabels) {
+	/* Too many labels or name is of the wrong length. */
+	if (nlabels >= 32 + 3 ||
+	    (nlabels - 3) * 2 + dns_ip6arpa->length != name->length)
+	{
+		return ISC_R_FAILURE;
+	}
+
+	/* Are the labels hex? */
+	for (size_t i = 0; i < nlabels - 3; i++) {
+		char c = tolower(name->ndata[i * 2 + 1]);
+		if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			continue;
+		}
+		return ISC_R_FAILURE;
+	}
+
+	return DNS_R_PARTIALMATCH;
+}
+
+static isc_result_t
 parseptrnamev6(const dns_name_t *name, isc_netaddr_t *addr) {
 	isc_buffer_t b;
 	isc_hex_decodectx_t ctx;
+	size_t nlabels = dns_name_countlabels(name);
 
-	if (!dns_name_issubdomain(name, dns_ip6arpa)) {
-		return ISC_R_FAILURE;
+	if (nlabels != 35) {
+		return valid_ipv6prefix(name, nlabels);
 	}
 
 	*addr = (isc_netaddr_t){ .family = AF_INET6 };
@@ -169,99 +236,18 @@ parseptrnamev6(const dns_name_t *name, isc_netaddr_t *addr) {
 	return ISC_R_SUCCESS;
 }
 
-static bool
-valid_prefix(const dns_name_t *name, size_t nlabels) {
-	if (dns_name_issubdomain(name, dns_ip6arpa)) {
-		/* Too many labels or name is of the wrong length. */
-		if (nlabels >= 32 + 3 ||
-		    (nlabels - 3) * 2 + dns_ip6arpa->length != name->length)
-		{
-			return false;
-		}
-		/* Are the labels hex? */
-		for (size_t i = 0; i < nlabels - 3; i++) {
-			char c = tolower(name->ndata[i * 2 + 1]);
-			if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-				continue;
-			}
-			return false;
-		}
-		return true;
-	}
-
-	if (dns_name_issubdomain(name, dns_inaddrarpa)) {
-		/* Too many labels? */
-		if (nlabels >= 4 + 3) {
-			return false;
-		}
-
-		/* Are the labels valid reverse octets? */
-		for (size_t i = 0, j = 0; i < nlabels - 3; i++) {
-			size_t length = name->ndata[j++];
-			bool test_25x = false;
-			unsigned char c;
-
-			/* At most 3 characters, with no leading zeroes. */
-			if (length > 3 || (length > 1 && name->ndata[j] == '0'))
-			{
-				return false;
-			}
-
-			switch (length) {
-			case 3:
-				c = name->ndata[j++];
-				if (c < '1' || c > '2') {
-					return false;
-				}
-				test_25x = c == '2';
-				FALLTHROUGH;
-			case 2:
-				c = name->ndata[j++];
-				if (c < '0' || c > '9' || (test_25x && c > '5'))
-				{
-					return false;
-				}
-				test_25x = test_25x && c == '5';
-				FALLTHROUGH;
-			case 1:
-				c = name->ndata[j++];
-				if (c < '0' || c > '9' || (test_25x && c > '5'))
-				{
-					return false;
-				}
-				break;
-			}
-		}
-		return true;
-	}
-
-	return false;
-}
-
 isc_result_t
 dns_byaddr_parseptrname(const dns_name_t *name, isc_netaddr_t *addr) {
-	int result;
-	size_t nlabels = dns_name_countlabels(name);
-
 	REQUIRE(addr != NULL);
 	REQUIRE(dns_name_isabsolute(name));
 
-	switch (nlabels) {
-	case 7:
-		/* z.y.x.w.in-addr.arpa. has 7 labels */
-		result = parseptrnamev4(name, addr);
-		break;
-	case 35:
-		/*
-		 * 0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0
-		 * .0.0.0.0.0.0.0.0.0.ip6.arpa. has 35 labels
-		 */
-		result = parseptrnamev6(name, addr);
-		break;
-	default:
-		result = valid_prefix(name, nlabels) ? DNS_R_PARTIALMATCH
-						     : ISC_R_FAILURE;
+	if (dns_name_issubdomain(name, dns_inaddrarpa)) {
+		return parseptrnamev4(name, addr);
 	}
 
-	return result;
+	if (dns_name_issubdomain(name, dns_ip6arpa)) {
+		return parseptrnamev6(name, addr);
+	}
+
+	return ISC_R_FAILURE;
 }
