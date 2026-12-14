@@ -50,7 +50,7 @@ AC_CANONICAL_TARGET
 AC_CONFIG_SRCDIR([bin/named/main.c])
 AM_INIT_AUTOMAKE([1.14 tar-pax foreign subdir-objects dist-xz no-dist-gzip -Wall -Werror])
 AM_SILENT_RULES([yes])
-AM_EXTRA_RECURSIVE_TARGETS([test unit doc])
+AM_EXTRA_RECURSIVE_TARGETS([unit doc])
 
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_MACRO_DIR([m4])
@@ -238,14 +238,14 @@ AC_SUBST([PERL])
 AM_CONDITIONAL([HAVE_PERL], [test -n "$PERL"])
 
 #
-# Python is optional, it is used only by some of the system test scripts.
+# Python is optional, it is used only by the system tests.
 #
 AM_PATH_PYTHON([3.11], [], [:])
 AM_CONDITIONAL([HAVE_PYTHON], [test "$PYTHON" != ":"])
 
 AC_PATH_PROGS([PYTEST], [pytest-3 py.test-3 pytest py.test pytest-pypy], [])
 AS_IF([test -z "$PYTEST"],
-      [AC_MSG_WARN([pytest not found, some system tests will be skipped])])
+      [AC_MSG_WARN([pytest not found, the system tests cannot be run])])
 AC_SUBST([PYTEST])
 AM_CONDITIONAL([HAVE_PYTEST], [test -n "$PYTEST"])
 

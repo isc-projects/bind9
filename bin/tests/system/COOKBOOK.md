@@ -130,9 +130,8 @@ def test_a_record(ns1):
     assert str(response.answer[0][0]) == "10.0.0.1"
 ```
 
-That's it — run it with `pytest demo`.  The pytest runner discovers new
-directories automatically; to also include the test in `make check` runs,
-add it to `TESTS` in `Makefile.am`.
+That's it — run it with `pytest demo`.  New directories are discovered
+automatically; there is nothing to register.
 
 Notes:
 

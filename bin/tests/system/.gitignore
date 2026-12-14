@@ -14,9 +14,6 @@ named.run
 /systests.output
 /random.data
 parallel.mk
-/*.log
-/*.trs
-/*.xml
 /resolve
 /legacy.run.sh
 /run.log
