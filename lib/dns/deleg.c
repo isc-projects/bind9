@@ -754,10 +754,11 @@ tostring_namelist(dns_namelist_t *namelist, const char *id, FILE *fp) {
 		fprintf(fp, " %s=", id);
 		ISC_LIST_FOREACH(*namelist, name, link) {
 			isc_buffer_t nameb;
-			char bdata[DNS_NAME_FORMATSIZE] = { 0 };
+			char bdata[DNS_NAME_FORMATSIZE];
 
 			isc_buffer_init(&nameb, bdata, sizeof(bdata));
 			dns_name_totext(name, 0, &nameb);
+			isc_buffer_putuint8(&nameb, 0);
 			fprintf(fp, "%s", bdata);
 
 			if (name != ISC_LIST_TAIL(*namelist)) {
@@ -839,6 +840,7 @@ delegset_tostring(const dns_name_t *zonecut, dns_delegset_t *delegset,
 
 		isc_buffer_init(&zonecutb, bdata, sizeof(bdata));
 		dns_name_totext(zonecut, 0, &zonecutb);
+		isc_buffer_putuint8(&zonecutb, 0);
 		fprintf(fp, "%s %u DELEG", bdata, ttl);
 
 		if (deleg->type == DNS_DELEGTYPE_DELEG_ADDRESSES ||

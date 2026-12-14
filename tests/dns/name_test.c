@@ -1445,6 +1445,7 @@ ISC_RUN_TEST_IMPL(totext) {
 
 		result = dns_name_totext(&name, totext[i].flags, &b);
 		assert_int_equal(result, ISC_R_SUCCESS);
+		isc_buffer_putuint8(&b, 0);
 		assert_string_equal(namebuf, totext[i].text);
 	}
 }
