@@ -83,5 +83,6 @@ arm_srcset.add(
         '_ext' / 'rndcconf.py',
         'conf.py',
         '_static' / 'custom.css',
+        '_templates' / 'layout.html',
     ),
 )
