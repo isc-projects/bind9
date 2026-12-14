@@ -625,33 +625,6 @@ stages:
     reports:
       junit: junit.xml
 
-.system_test_make_check: &system_test_make_check_job
-  <<: *system_test_job
-  # This script needs to: 1) fail if the system tests fail, 2) fail if
-  # the junit.xml file is broken, 3) produce the junit.xml file even if
-  # the system tests fail.  Therefore, $RET is used to "cache" the
-  # result of "make check" as interrupting the script immediately when
-  # system tests fail would prevent the junit.xml file from being
-  # produced.
-  script:
-    - cd bin/tests/system
-    - RET=0
-    # With pytest 9.0, there's the following error in pytest_ignore_collect():
-    #   The (path: py.path.local) argument is deprecated, please use (collection_path: pathlib.Path).
-    # This should be fixed before pytest 9.1, when it becomes ineffective.
-    - if pytest --version | grep -F "pytest 9.0" >/dev/null; then echo "filterwarnings = ignore::pytest.PytestRemovedIn9Warning" >> pytest.ini; fi
-    - make -j${TEST_PARALLEL_JOBS:-1} check || RET=$?
-    - cd "$CI_PROJECT_DIR"
-    - *find_python
-    - >
-      "$PYTHON" bin/tests/convert_trs_to_junit.py . > "$CI_PROJECT_DIR"/junit_system.xml
-    - *git_clone_bind9-qa
-    - >
-      "$PYTHON" "$CI_PROJECT_DIR"/bind9-qa/ci/postprocess_junit_files.py "$CI_PROJECT_DIR"/junit_system.xml --output "$CI_PROJECT_DIR"/junit.xml
-    - (exit $RET)
-  after_script:
-    - cat bin/tests/system/test-suite.log || true
-
 .system_test_tsan: &system_test_tsan_job
   <<: *system_test_job
   after_script:
@@ -1751,7 +1724,7 @@ gcc:tumbleweed:amd64:
 
 system:gcc:tumbleweed:amd64:
   <<: *tumbleweed_latest_amd64_image
-  <<: *system_test_make_check_job
+  <<: *system_test_job
   needs:
     - job: gcc:tumbleweed:amd64
       artifacts: true
