@@ -115,9 +115,13 @@ makesafe_keyname(const char *keyname, char *namebuf, size_t length,
 	isc_buffer_init(&b, namebuf, length);
 	result = dns_name_totext(name, DNS_NAME_QUOTED | DNS_NAME_OMITFINALDOT,
 				 &b);
+	if (result == ISC_R_SUCCESS && isc_buffer_availablelength(&b) < 1) {
+		result = ISC_R_NOSPACE;
+	}
 	if (result != ISC_R_SUCCESS) {
 		fatal("invalid key name: %s", isc_result_totext(result));
 	}
+	isc_buffer_putuint8(&b, 0);
 }
 
 /*%
