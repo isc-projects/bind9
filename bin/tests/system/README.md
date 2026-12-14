@@ -133,8 +133,6 @@ name to pytest:
 pytest dns64
 ```
 
-The utility script `./run.sh dns64` does the same thing.
-
 To narrow the run down further, prefer pytest node IDs over `-k` matching —
 they are exact:
 
