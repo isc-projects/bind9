@@ -124,12 +124,6 @@ pytest -n <number-of-workers>
 
 Parallel execution requires pytest-xdist; `-n auto` uses one worker per CPU.
 
-Alternately, using the make command is also supported:
-
-```sh
-make [-j numproc] test
-```
-
 ### Running a Single Test
 
 To run all test modules in a single system test directory, pass the directory
@@ -395,9 +389,8 @@ the bin/tests/system directory.
 
 Once a test has been created it will be automatically picked up by the pytest
 runner if it upholds the convention expected by pytest (especially when it
-comes to naming files and test functions).  A new system test directory also
-needs to be added to `TESTS` in `Makefile.am`, in order to be included in
-`make check` runs.
+comes to naming files and test functions).  New system test directories are
+discovered automatically; no registration in the build system is needed.
 
 
 ### Mock a misbehaving server

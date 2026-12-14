@@ -163,8 +163,7 @@ in `rbt.c`.  (There are exceptions to this rule, though; for instance,
 `hash_test.c` tests hash functions that are implemented in several
 different files in `lib/isc`.)
 
-When BIND is built with unit tests, they will be run as part of
-`make` `check`.  But if you want to run *only* the unit tests:
+To run all the unit tests:
 
         $ make unit
 

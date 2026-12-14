@@ -11,9 +11,6 @@ named.run
 /feature-test
 /makejournal
 /random.data
-/*.log
-/*.trs
-/*.xml
 /resolve
 /legacy.run.sh
 /run.log
