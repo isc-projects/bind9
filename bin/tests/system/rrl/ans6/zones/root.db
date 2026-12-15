@@ -1,0 +1,6 @@
+$ORIGIN .
+$TTL 300
+@		SOA	. . 0 0 0 0 300
+@		NS	a.root-servers.nil.
+flushed.	NS	ns.flushed.
+ns.flushed.	A	10.53.0.3
