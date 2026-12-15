@@ -16,6 +16,7 @@
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -28,6 +29,8 @@
 
 #include <dns/diff.h>
 #include <dns/lib.h>
+
+#include "../../lib/dns/diff.c"
 
 #include <tests/dns.h>
 
@@ -345,8 +348,239 @@ ISC_RUN_TEST_IMPL(dns_diff_appendlistminimal_order) {
 	dns_diff_clear(&diff);
 }
 
+typedef struct {
+	dns_diffop_t op;
+	const dns_name_t *name;
+	dns_ttl_t ttl;
+	const char *text;
+} expected_tuple_t;
+
+static dns_difftuple_t *
+new_tuple(dns_diffop_t op, const dns_name_t *name, dns_ttl_t ttl,
+	  const char *text) {
+	dns_rdata_t rdata;
+	unsigned char buf[128];
+	dns_difftuple_t *tup = NULL;
+
+	prepare_rdata_text(&rdata, buf, sizeof(buf), text);
+	dns_difftuple_create(isc_g_mctx, op, name, ttl, &rdata, &tup);
+
+	return tup;
+}
+
+static void
+appendminimal_tuple(dns_diff_t *diff, dns_diffop_t op, const dns_name_t *name,
+		    dns_ttl_t ttl, const char *text) {
+	dns_difftuple_t *tup = new_tuple(op, name, ttl, text);
+
+	dns_diff_appendminimal(diff, &tup);
+	assert_null(tup);
+}
+
+static void
+check_tuples(dns_diff_t *diff, const expected_tuple_t *expected, size_t count) {
+	size_t i = 0;
+
+	assert_int_equal(dns_diff_size(diff), count);
+
+	ISC_LIST_FOREACH(diff->tuples, t, link) {
+		dns_rdata_t rdata;
+		unsigned char buf[128];
+
+		assert_true(i < count);
+		prepare_rdata_text(&rdata, buf, sizeof(buf), expected[i].text);
+
+		assert_int_equal(t->op, expected[i].op);
+		assert_true(dns_name_caseequal(&t->name, expected[i].name));
+		assert_int_equal(t->ttl, expected[i].ttl);
+		assert_int_equal(dns_rdata_compare(&t->rdata, &rdata), 0);
+		i++;
+	}
+
+	assert_int_equal(i, count);
+}
+
+/*
+ * An addition and a deletion cancel when the name, the rdata and the TTL
+ * are all the same, wherever in the diff the older tuple is.  The tuples
+ * that stay keep their order.
+ */
+ISC_RUN_TEST_IMPL(dns_diff_appendminimal_cancel) {
+	dns_diff_t diff;
+
+	dns_diff_init(isc_g_mctx, &diff);
+
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1");
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-2 wid-2");
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_2, 1, "cid-1 wid-1");
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 2, "cid-1 wid-1");
+	check_tuples(&diff,
+		     (expected_tuple_t[]){
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_DEL, &name_1, 1, "cid-2 wid-2" },
+			     { DNS_DIFFOP_ADD, &name_2, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_ADD, &name_1, 2, "cid-1 wid-1" },
+		     },
+		     4);
+
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-1 wid-1");
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 1, "cid-2 wid-2");
+	check_tuples(&diff,
+		     (expected_tuple_t[]){
+			     { DNS_DIFFOP_ADD, &name_2, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_ADD, &name_1, 2, "cid-1 wid-1" },
+		     },
+		     2);
+
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 2, "cid-1 wid-1");
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_2, 1, "cid-1 wid-1");
+	check_tuples(&diff, NULL, 0);
+
+	/* The diff is usable again after it became empty. */
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_3, 1, "cid-3 wid-3");
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_3, 1, "cid-3 wid-3");
+	check_tuples(&diff, NULL, 0);
+
+	dns_diff_clear(&diff);
+}
+
+/*
+ * dns_diff_appendminimal() finds the tuples that the other functions put
+ * into the diff, and does not find the ones they took out of it.
+ */
+ISC_RUN_TEST_IMPL(dns_diff_appendminimal_othermethods) {
+	dns_diff_t diff, other;
+	dns_difftuple_t *tup = NULL;
+
+	dns_diff_init(isc_g_mctx, &diff);
+	dns_diff_init(isc_g_mctx, &other);
+
+	appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1");
+
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-2 wid-2");
+	dns_diff_append(&diff, &tup);
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-3 wid-3");
+	dns_diff_prepend(&diff, &tup);
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-4 wid-4");
+	dns_diff_append(&other, &tup);
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-5 wid-5");
+	dns_diff_append(&other, &tup);
+	dns_diff_appendlist(&diff, &other);
+	check_tuples(&diff,
+		     (expected_tuple_t[]){
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-3 wid-3" },
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-2 wid-2" },
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-4 wid-4" },
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-5 wid-5" },
+		     },
+		     5);
+
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-2 wid-2");
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-3 wid-3");
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-5 wid-5");
+	check_tuples(&diff,
+		     (expected_tuple_t[]){
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-4 wid-4" },
+		     },
+		     2);
+
+	tup = ISC_LIST_TAIL(diff.tuples);
+	dns_diff_unlink(&diff, tup);
+	dns_difftuple_free(&tup);
+	appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, "cid-4 wid-4");
+	check_tuples(&diff,
+		     (expected_tuple_t[]){
+			     { DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1" },
+			     { DNS_DIFFOP_DEL, &name_1, 1, "cid-4 wid-4" },
+		     },
+		     2);
+
+	dns_diff_clear(&other);
+	dns_diff_clear(&diff);
+}
+
+/*
+ * A diff in which two tuples have the same name, rdata and TTL is not
+ * minimal, and dns_diff_appendminimal() refuses to work on it.
+ */
+ISC_RUN_TEST_IMPL(dns_diff_appendminimal_nonminimal) {
+	dns_diff_t diff;
+	dns_difftuple_t *tup = NULL;
+	dns_difftuple_t *second = NULL;
+
+	dns_diff_init(isc_g_mctx, &diff);
+
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-1 wid-1");
+	dns_diff_append(&diff, &tup);
+	tup = new_tuple(DNS_DIFFOP_DEL, &name_1, 1, "cid-1 wid-1");
+	second = tup;
+	dns_diff_append(&diff, &tup);
+
+	tup = new_tuple(DNS_DIFFOP_ADD, &name_1, 1, "cid-2 wid-2");
+	expect_assert_failure(dns_diff_appendminimal(&diff, &tup));
+
+	/*
+	 * The assertion stopped the function at the second tuple, which
+	 * is in no list now.
+	 */
+	dns_difftuple_free(&second);
+	dns_difftuple_free(&tup);
+	dns_diff_clear(&diff);
+}
+
+/*
+ * A diff the size of a large dynamic update: every tuple is still found
+ * after the diff grew, and the rest after half of them are gone.
+ */
+ISC_RUN_TEST_IMPL(dns_diff_appendminimal_many) {
+	enum { COUNT = 4096 };
+	dns_diff_t diff;
+	char text[64];
+	size_t i = 0;
+
+	dns_diff_init(isc_g_mctx, &diff);
+
+	for (i = 0; i < COUNT; i++) {
+		snprintf(text, sizeof(text), "cid-%zu wid-%zu", i, i);
+		appendminimal_tuple(&diff, DNS_DIFFOP_DEL, &name_1, 1, text);
+	}
+	assert_int_equal(dns_diff_size(&diff), COUNT);
+
+	for (i = 1; i < COUNT; i += 2) {
+		snprintf(text, sizeof(text), "cid-%zu wid-%zu", i, i);
+		appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 1, text);
+	}
+	assert_int_equal(dns_diff_size(&diff), COUNT / 2);
+
+	i = 0;
+	ISC_LIST_FOREACH(diff.tuples, t, link) {
+		dns_rdata_t rdata;
+		unsigned char buf[128];
+
+		snprintf(text, sizeof(text), "cid-%zu wid-%zu", i, i);
+		prepare_rdata_text(&rdata, buf, sizeof(buf), text);
+		assert_int_equal(dns_rdata_compare(&t->rdata, &rdata), 0);
+		i += 2;
+	}
+	assert_int_equal(i, COUNT);
+
+	for (i = COUNT; i > 0; i -= 2) {
+		snprintf(text, sizeof(text), "cid-%zu wid-%zu", i - 2, i - 2);
+		appendminimal_tuple(&diff, DNS_DIFFOP_ADD, &name_1, 1, text);
+	}
+	assert_int_equal(dns_diff_size(&diff), 0);
+
+	dns_diff_clear(&diff);
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY(dns_diff_size)
+ISC_TEST_ENTRY(dns_diff_appendminimal_cancel)
+ISC_TEST_ENTRY(dns_diff_appendminimal_othermethods)
+ISC_TEST_ENTRY(dns_diff_appendminimal_nonminimal)
+ISC_TEST_ENTRY(dns_diff_appendminimal_many)
 ISC_TEST_ENTRY(dns_diff_appendlistminimal_basic)
 ISC_TEST_ENTRY(dns_diff_appendlistminimal_empty_source)
 ISC_TEST_ENTRY(dns_diff_appendlistminimal_empty_diff)
