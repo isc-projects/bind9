@@ -358,6 +358,22 @@ def cb_remove_keyfiles(params, ksks=None, zsks=None):
     isctest.kasp.check_dnssec_verify(servers["ns3"], zone)
 
 
+def cb_zsk_permission_denied(params, ksks=None, zsks=None):
+    zone = params["zone"]
+    servers = params["servers"]
+
+    isctest.log.info("check that wrong permissions blocks keymgr run")
+
+    for k in zsks:
+        os.chmod(k.keyfile, 0)
+        os.chmod(k.privatefile, 0)
+
+    check_verifykeys_logs(servers["ns3"], zone)
+
+    # Zone is still signed correctly.
+    isctest.kasp.check_dnssec_verify(servers["ns3"], zone)
+
+
 def cb_log_error_reading(roles, params, ksks=None, zsks=None):
     zone = params["zone"]
     servers = params["servers"]
@@ -520,6 +536,25 @@ def cb_log_error_reading(roles, params, ksks=None, zsks=None):
                 ],
             },
             id="zsk-missing.autosign",
+        ),
+        pytest.param(
+            {
+                "zone": "zsk-permission.autosign",
+                "policy": "autosign",
+                "config": autosign_config,
+                "offset": -timedelta(days=30 * 6),
+                "key-properties": [
+                    f"ksk 63072000 {Algorithm.default().number} {Algorithm.default().bits} goal:omnipresent dnskey:omnipresent krrsig:omnipresent ds:omnipresent sep",
+                    f"zsk 31536000 {Algorithm.default().number} {Algorithm.default().bits} goal:omnipresent dnskey:omnipresent zrrsig:omnipresent missing",
+                ],
+                "additional-tests": [
+                    {
+                        "callback": cb_zsk_permission_denied,
+                        "arguments": [],
+                    },
+                ],
+            },
+            id="zsk-permission.autosign",
         ),
         pytest.param(
             {
