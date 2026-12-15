@@ -29,6 +29,7 @@
 
 #include <stddef.h>
 
+#include <isc/hashmap.h>
 #include <isc/lang.h>
 #include <isc/magic.h>
 
@@ -92,6 +93,12 @@ struct dns_diff {
 	isc_mem_t	   *mctx;
 	dns_difftuplelist_t tuples;
 	size_t		    size;
+	/*
+	 * Maps the owner name, rdata and TTL of every tuple in 'tuples'
+	 * to that tuple, so that dns_diff_appendminimal() does not have
+	 * to walk the list.  NULL unless the diff is known to be minimal.
+	 */
+	isc_hashmap_t *index;
 };
 
 /* Type of comparison function for sorting diffs. */
