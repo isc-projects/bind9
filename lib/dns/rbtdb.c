@@ -2541,6 +2541,36 @@ prio_header(dns_slabheader_t *header) {
 	return prio_type(header->type);
 }
 
+/*
+ * 'newheader' has just been put on top of the headers that the same open
+ * version made earlier; see dns__rbtdb_add().  Destroy those headers now,
+ * except for one that a bound rdataset or an rdataset iterator still holds
+ * a reference to.  Such a header stays in the chain until the version
+ * replaces 'newheader' in turn, or until clean_zone_node() runs.
+ *
+ * The caller holds the node write lock.
+ */
+static void
+destroy_superseded(dns_slabheader_t *newheader) {
+	dns_slabheader_t *parent = newheader, *header = NULL, *down = NULL;
+
+	for (header = newheader->down;
+	     header != NULL && header->serial == newheader->serial;
+	     header = down)
+	{
+		down = header->down;
+		if (isc_refcount_current(&header->references) > 1) {
+			parent = header;
+			continue;
+		}
+		parent->down = down;
+		if (down != NULL) {
+			down->next = parent;
+		}
+		dns_slabheader_destroy(&header);
+	}
+}
+
 isc_result_t
 dns__rbtdb_add(dns_rbtdb_t *rbtdb, dns_rbtnode_t *rbtnode,
 	       const dns_name_t *nodename, dns_rbtdb_version_t *rbtversion,
@@ -2829,14 +2859,6 @@ find_header:
 					rbtdb->maxrrperset, &merged);
 			}
 			if (result == ISC_R_SUCCESS) {
-				/*
-				 * If 'header' has the same serial number as
-				 * we do, we could clean it up now if we knew
-				 * that our caller had no references to it.
-				 * We don't know this, however, so we leave it
-				 * alone.  It will get cleaned up when
-				 * clean_zone_node() runs.
-				 */
 				dns_slabheader_destroy(&newheader);
 				newheader = (dns_slabheader_t *)merged;
 				dns_slabheader_reset(newheader,
@@ -3011,6 +3033,20 @@ find_header:
 			}
 			dns_slabheader_destroy(&header);
 		} else {
+			/*
+			 * A zone header with our own serial number was made
+			 * earlier in this open version.  No other version
+			 * can see it, and both the commit and the rollback
+			 * of this version discard it now that a newer header
+			 * replaces it.  It needs no resign rollback entry,
+			 * and it is destroyed at once instead of at
+			 * closeversion(), so that repeated changes of an
+			 * RRset in one version do not keep a copy of the
+			 * RRset each.
+			 */
+			bool superseded = rbtversion != NULL &&
+					  header->serial == rbtversion->serial;
+
 			idx = RBTDB_HEADERNODE(newheader)->locknum;
 			if (IS_CACHE(rbtdb)) {
 				INSIST(rbtdb->heaps != NULL);
@@ -3029,7 +3065,7 @@ find_header:
 				dns__zonerbt_resigninsert(rbtdb, idx,
 							  newheader);
 				dns__zonerbt_resigndelete(
-					rbtdb, rbtversion,
+					rbtdb, superseded ? NULL : rbtversion,
 					header DNS__DB_FLARG_PASS);
 			}
 			if (topheader_prev != NULL) {
@@ -3054,6 +3090,10 @@ find_header:
 				update_recordsandxfrsize(false, rbtversion,
 							 header,
 							 nodename->length);
+			}
+
+			if (superseded) {
+				destroy_superseded(newheader);
 			}
 		}
 	} else {
@@ -3503,6 +3543,7 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 	isc_region_t region;
 	isc_result_t result;
 	rbtdb_changed_t *changed = NULL;
+	bool superseded = false;
 	isc_rwlocktype_t tlocktype = isc_rwlocktype_none;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 
@@ -3650,6 +3691,13 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 		INSIST(rbtversion->serial >= topheader->serial);
 		update_recordsandxfrsize(false, rbtversion, header,
 					 nodename->length);
+
+		/*
+		 * A header that this open version made is destroyed when it
+		 * is replaced; see dns__rbtdb_add().
+		 */
+		superseded = header->serial == rbtversion->serial;
+
 		if (topheader_prev != NULL) {
 			topheader_prev->next = newheader;
 		} else {
@@ -3660,7 +3708,7 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 		topheader->next = newheader;
 		rbtnode->dirty = 1;
 		changed->dirty = true;
-		dns__zonerbt_resigndelete(rbtdb, rbtversion,
+		dns__zonerbt_resigndelete(rbtdb, superseded ? NULL : rbtversion,
 					  header DNS__DB_FLARG_PASS);
 	} else {
 		/*
@@ -3687,6 +3735,10 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 		dns__rbtdb_bindrdataset(rbtdb, rbtnode, header, 0,
 					isc_rwlocktype_write,
 					newrdataset DNS__DB_FLARG_PASS);
+	}
+
+	if (superseded) {
+		destroy_superseded(newheader);
 	}
 
 unlock:
