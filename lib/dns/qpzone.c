@@ -1224,8 +1224,40 @@ resigndelete(qpzonedb_t *qpdb, qpz_version_t *version,
 	RWUNLOCK(&qpdb->lock, isc_rwlocktype_write);
 
 	header->heap_index = 0;
-	qpznode_acquire(qpdb, HEADERNODE(header) DNS__DB_FLARG_PASS);
-	ISC_LIST_APPEND(version->resigned_list, header, link);
+	if (version != NULL) {
+		qpznode_acquire(qpdb, HEADERNODE(header) DNS__DB_FLARG_PASS);
+		ISC_LIST_APPEND(version->resigned_list, header, link);
+	}
+}
+
+/*
+ * 'newheader' has just been put on top of the headers that the same open
+ * version made earlier; see add().  Destroy those headers now, except
+ * for one that a bound rdataset or an rdataset iterator still holds a
+ * reference to.  Such a header stays in the chain until the version
+ * replaces 'newheader' in turn, or until clean_zone_node() runs.
+ *
+ * The caller holds the node write lock.
+ */
+static void
+destroy_superseded(dns_slabheader_t *newheader) {
+	dns_slabheader_t *parent = newheader, *header = NULL, *down = NULL;
+
+	for (header = newheader->down;
+	     header != NULL && header->serial == newheader->serial;
+	     header = down)
+	{
+		down = header->down;
+		if (isc_refcount_current(&header->references) > 1) {
+			parent = header;
+			continue;
+		}
+		parent->down = down;
+		if (down != NULL) {
+			down->next = parent;
+		}
+		dns_slabheader_destroy(&header);
+	}
 }
 
 static void
@@ -1847,14 +1879,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 					qpdb->maxrrperset, &merged);
 			}
 			if (result == ISC_R_SUCCESS) {
-				/*
-				 * If 'header' has the same serial number as
-				 * we do, we could clean it up now if we knew
-				 * that our caller had no references to it.
-				 * We don't know this, however, so we leave it
-				 * alone.  It will get cleaned up when
-				 * clean_zone_node() runs.
-				 */
 				dns_slabheader_destroy(&newheader);
 				newheader = (dns_slabheader_t *)merged;
 				dns_slabheader_reset(newheader,
@@ -1905,9 +1929,22 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 						    nodename->length);
 			dns_slabheader_destroy(&header);
 		} else {
+			/*
+			 * A header with our own serial number was made
+			 * earlier in this open version.  No other version
+			 * can see it, and both the commit and the rollback
+			 * of this version discard it now that a newer header
+			 * replaces it.  It needs no resign rollback entry,
+			 * and it is destroyed at once instead of at
+			 * closeversion(), so that repeated changes of an
+			 * RRset in one version do not keep a copy of the
+			 * RRset each.
+			 */
+			bool superseded = header->serial == version->serial;
+
 			if (RESIGN(newheader)) {
 				resigninsert(qpdb, newheader);
-				resigndelete(qpdb, version,
+				resigndelete(qpdb, superseded ? NULL : version,
 					     header DNS__DB_FLARG_PASS);
 			}
 			if (topheader_prev != NULL) {
@@ -1924,6 +1961,10 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			}
 			maybe_update_recordsandsize(false, version, header,
 						    nodename->length);
+
+			if (superseded) {
+				destroy_superseded(newheader);
+			}
 		}
 	} else {
 		/*
@@ -4990,6 +5031,7 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 	isc_region_t region;
 	isc_result_t result;
 	qpz_changed_t *changed = NULL;
+	bool superseded = false;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 	isc_rwlock_t *nlock;
 
@@ -5125,6 +5167,13 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 		INSIST(version->serial >= topheader->serial);
 		maybe_update_recordsandsize(false, version, header,
 					    nodename->length);
+
+		/*
+		 * A header that this open version made is destroyed when it
+		 * is replaced; see add().
+		 */
+		superseded = header->serial == version->serial;
+
 		if (topheader_prev != NULL) {
 			topheader_prev->next = newheader;
 		} else {
@@ -5135,7 +5184,8 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 		topheader->next = newheader;
 		node->dirty = true;
 		changed->dirty = true;
-		resigndelete(qpdb, version, header DNS__DB_FLARG_PASS);
+		resigndelete(qpdb, superseded ? NULL : version,
+			     header DNS__DB_FLARG_PASS);
 	} else {
 		/*
 		 * The rdataset doesn't exist, so we don't need to do anything
@@ -5159,6 +5209,10 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 	{
 		bindrdataset(qpdb, node, header, 0,
 			     newrdataset DNS__DB_FLARG_PASS);
+	}
+
+	if (superseded) {
+		destroy_superseded(newheader);
 	}
 
 unlock:

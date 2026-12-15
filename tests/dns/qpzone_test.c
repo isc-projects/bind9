@@ -526,6 +526,274 @@ ISC_RUN_TEST_IMPL(diffop_addresign) {
 }
 
 /*
+ * Count the headers, of all versions, that 'name' holds for 'type'.
+ */
+static size_t
+count_headers(dns_db_t *db, const dns_name_t *name, dns_rdatatype_t type) {
+	isc_result_t result;
+	qpzonedb_t *qpdb = (qpzonedb_t *)db;
+	dns_dbnode_t *dbnode = NULL;
+	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
+	size_t count = 0;
+
+	result = dns_db_findnode(db, name, false, &dbnode);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	qpznode_t *node = (qpznode_t *)dbnode;
+	isc_rwlock_t *nlock = &qpdb->buckets[node->locknum].lock;
+
+	NODE_RDLOCK(nlock, &nlocktype);
+	for (dns_slabheader_t *top = node->data; top != NULL; top = top->next) {
+		if (top->type != DNS_TYPEPAIR_VALUE(type, 0)) {
+			continue;
+		}
+		for (dns_slabheader_t *header = top; header != NULL;
+		     header = header->down)
+		{
+			count++;
+		}
+	}
+	NODE_UNLOCK(nlock, &nlocktype);
+
+	dns_db_detachnode(db, &dbnode);
+
+	return count;
+}
+
+/*
+ * Replace the RRSIG RRset at 'node' with 'src' and a re-signing time, so
+ * that add() itself schedules the new header.
+ */
+static void
+add_rrsig_resign(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+		 const dns_rdata_t *src, dns_ttl_t ttl) {
+	isc_result_t result;
+	dns_rdatalist_t rdatalist;
+	dns_rdataset_t rdataset;
+	dns_rdata_t rdata = DNS_RDATA_INIT;
+
+	dns_rdata_clone(src, &rdata);
+
+	dns_rdatalist_init(&rdatalist);
+	rdatalist.ttl = ttl;
+	rdatalist.type = dns_rdatatype_rrsig;
+	rdatalist.rdclass = dns_rdataclass_in;
+	ISC_LIST_APPEND(rdatalist.rdata, &rdata, link);
+
+	dns_rdataset_init(&rdataset);
+	dns_rdatalist_tordataset(&rdatalist, &rdataset);
+	rdataset.attributes |= DNS_RDATASETATTR_RESIGN;
+	rdataset.resign = rrsig_test_data1.timeexpire - 300;
+
+	result = dns_db_addrdataset(db, node, version, 0, &rdataset, 0, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_disassociate(&rdataset);
+}
+
+/*
+ * The RRSIG header that the current version has at 'name' is scheduled
+ * for re-signing, and no other header is.
+ */
+static void
+check_scheduled(dns_db_t *db, const dns_name_t *name) {
+	isc_result_t result;
+	qpzonedb_t *qpdb = (qpzonedb_t *)db;
+	dns_dbnode_t *node = NULL;
+	dns_rdataset_t rdataset;
+
+	result = dns_db_findnode(db, name, false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_init(&rdataset);
+	result = dns_db_findrdataset(db, node, NULL, dns_rdatatype_rrsig, 0, 0,
+				     &rdataset, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_true((rdataset.attributes & DNS_RDATASETATTR_RESIGN) != 0);
+
+	RWLOCK(&qpdb->lock, isc_rwlocktype_read);
+	assert_ptr_equal(isc_heap_element(qpdb->heap, 1),
+			 dns_slabheader_fromrdataset(&rdataset));
+	assert_null(isc_heap_element(qpdb->heap, 2));
+	RWUNLOCK(&qpdb->lock, isc_rwlocktype_read);
+
+	dns_rdataset_disassociate(&rdataset);
+	dns_db_detachnode(db, &node);
+}
+
+/*
+ * An open version that changes an RRset again and again keeps one
+ * header of its own for it, not one for each change.  Neither the commit
+ * nor the rollback of the version needs the headers that were replaced
+ * on the way.
+ */
+ISC_RUN_TEST_IMPL(superseded_in_version) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbnode_t *node = NULL;
+	dns_rdata_t rdata1 = DNS_RDATA_INIT, rdata2 = DNS_RDATA_INIT;
+	isc_buffer_t buffer1, buffer2;
+	unsigned char rrsig_data1[512], rrsig_data2[512];
+
+	isc_buffer_init(&buffer1, rrsig_data1, sizeof(rrsig_data1));
+	result = dns_rdata_fromstruct(&rdata1, dns_rdataclass_in,
+				      dns_rdatatype_rrsig, &rrsig_test_data1,
+				      &buffer1);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	isc_buffer_init(&buffer2, rrsig_data2, sizeof(rrsig_data2));
+	result = dns_rdata_fromstruct(&rdata2, dns_rdataclass_in,
+				      dns_rdatatype_rrsig, &rrsig_test_data2,
+				      &buffer2);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
+				    dns_rdataclass_in, 0, NULL, NULL, &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_non_null(db);
+
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_aaaa), 1);
+
+	/*
+	 * Three changes, committed: the header of the open version and
+	 * the one of the current version, at every step.
+	 */
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[1], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		verify_aaaa_records(db, version, &example_org_name,
+				    aaaa_test_data, 2, 300);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_aaaa), 1);
+	verify_aaaa_records(db, NULL, &example_org_name, aaaa_test_data, 2,
+			    300);
+
+	/*
+	 * The RRset removed and added again, rolled back: the current
+	 * version keeps its data.
+	 */
+	WITH_NEWVERSION(db, version, false) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[1], 16,
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, DNS_R_NXRRSET);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[1], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		verify_aaaa_records(db, version, &example_org_name,
+				    &aaaa_test_data[1], 1, 300);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_aaaa), 1);
+	verify_aaaa_records(db, NULL, &example_org_name, aaaa_test_data, 2,
+			    300);
+
+	/*
+	 * A header that is scheduled for re-signing, then replaced twice
+	 * in a version that is rolled back, is the only scheduled header
+	 * afterwards.
+	 */
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_rrsig,
+					  dns_rdataclass_in, 300, rdata1.data,
+					  rdata1.length, DNS_DIFFOP_ADDRESIGN);
+		assert_int_equal(result, ISC_R_SUCCESS);
+	}
+	check_scheduled(db, &example_org_name);
+
+	WITH_NEWVERSION(db, version, false) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_rrsig,
+					  dns_rdataclass_in, 300, rdata2.data,
+					  rdata2.length, DNS_DIFFOP_ADDRESIGN);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_rrsig,
+					  dns_rdataclass_in, 300, rdata1.data,
+					  rdata1.length, DNS_DIFFOP_DELRESIGN);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_rrsig),
+				 2);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_rrsig), 1);
+	check_scheduled(db, &example_org_name);
+
+	/*
+	 * The same with rdatasets that carry their re-signing time.  The
+	 * second one changes the TTL only.
+	 */
+	result = dns_db_findnode(db, &example_org_name, false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	WITH_NEWVERSION(db, version, false) {
+		add_rrsig_resign(db, node, version, &rdata2, 300);
+		add_rrsig_resign(db, node, version, &rdata2, 600);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_rrsig),
+				 2);
+		dns_db_detachnode(db, &node);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_rrsig), 1);
+	check_scheduled(db, &example_org_name);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
+/*
  * Add a single record to the database in a new version.
  */
 static void
@@ -641,12 +909,144 @@ ISC_RUN_TEST_IMPL(nodes_outside_zone) {
 	assert_null(db);
 }
 
+/*
+ * A header that an open version replaced stays valid for the rdataset
+ * iterator that stands on it, and the iterator finds its way on from it
+ * after the version has replaced the header above it too.
+ */
+ISC_RUN_TEST_IMPL(superseded_iterator) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbnode_t *node = NULL;
+	dns_rdatasetiter_t *iter = NULL;
+	dns_rdataset_t rdataset = DNS_RDATASET_INIT;
+
+	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
+				    dns_rdataclass_in, 0, NULL, NULL, &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		result = dns_db_findnode(db, &example_org_name, false, &node);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		result = dns_db_allrdatasets(db, node, version, 0, 0, &iter);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		result = dns_rdatasetiter_first(iter);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[1], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_aaaa),
+				 2);
+
+		/* The iterator still has the RRset as it found it. */
+		dns_rdatasetiter_current(iter, &rdataset);
+		assert_int_equal(dns_rdataset_count(&rdataset), 1);
+		dns_rdataset_disassociate(&rdataset);
+
+		result = dns_rdatasetiter_next(iter);
+		assert_int_equal(result, ISC_R_NOMORE);
+
+		dns_rdatasetiter_destroy(&iter);
+		dns_db_detachnode(db, &node);
+	}
+
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_aaaa), 1);
+	verify_aaaa_records(db, NULL, &example_org_name, &aaaa_test_data[1], 1,
+			    300);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
+/*
+ * A header that an open version replaced stays valid for the rdataset that
+ * is bound to it, and only the header that replaced it is scheduled for
+ * re-signing.
+ */
+ISC_RUN_TEST_IMPL(superseded_bound) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbnode_t *node = NULL;
+	dns_rdataset_t rdataset = DNS_RDATASET_INIT;
+	dns_rdata_t rdata1 = DNS_RDATA_INIT, rdata2 = DNS_RDATA_INIT;
+	isc_buffer_t buffer1, buffer2;
+	unsigned char rrsig_data1[512], rrsig_data2[512];
+
+	isc_buffer_init(&buffer1, rrsig_data1, sizeof(rrsig_data1));
+	result = dns_rdata_fromstruct(&rdata1, dns_rdataclass_in,
+				      dns_rdatatype_rrsig, &rrsig_test_data1,
+				      &buffer1);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	isc_buffer_init(&buffer2, rrsig_data2, sizeof(rrsig_data2));
+	result = dns_rdata_fromstruct(&rdata2, dns_rdataclass_in,
+				      dns_rdatatype_rrsig, &rrsig_test_data2,
+				      &buffer2);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
+				    dns_rdataclass_in, 0, NULL, NULL, &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	WITH_NEWVERSION(db, version, true) {
+		result = dns_db_findnode(db, &example_org_name, true, &node);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		add_rrsig_resign(db, node, version, &rdata1, 300);
+
+		result = dns_db_findrdataset(db, node, version,
+					     dns_rdatatype_rrsig, 0, 0,
+					     &rdataset, NULL);
+		assert_int_equal(result, ISC_R_SUCCESS);
+
+		add_rrsig_resign(db, node, version, &rdata2, 300);
+		assert_int_equal(count_headers(db, &example_org_name,
+					       dns_rdatatype_rrsig),
+				 2);
+
+		/* The rdataset still has the RRset as it found it. */
+		assert_int_equal(dns_rdataset_count(&rdataset), 1);
+
+		dns_rdataset_disassociate(&rdataset);
+		dns_db_detachnode(db, &node);
+	}
+	assert_int_equal(
+		count_headers(db, &example_org_name, dns_rdatatype_rrsig), 1);
+	check_scheduled(db, &example_org_name);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY(ownercase)
 ISC_TEST_ENTRY(setownercase)
 ISC_TEST_ENTRY(diffop_add_sub)
 ISC_TEST_ENTRY(nodes_outside_zone)
 ISC_TEST_ENTRY(diffop_addresign)
+ISC_TEST_ENTRY(superseded_in_version)
+ISC_TEST_ENTRY(superseded_iterator)
+ISC_TEST_ENTRY(superseded_bound)
 ISC_TEST_LIST_END
 
 ISC_TEST_MAIN
