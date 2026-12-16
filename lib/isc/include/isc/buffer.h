@@ -115,13 +115,7 @@
 #include <isc/types.h>
 #include <isc/util.h>
 
-/*@{*/
-/*!
- *** Magic numbers
- ***/
-#define ISC_BUFFER_MAGIC    0x42756621U /* Buf!. */
-#define ISC_BUFFER_VALID(b) ISC_MAGIC_VALID(b, ISC_BUFFER_MAGIC)
-/*@}*/
+#define ISC_BUFFER_VALID(b) ISC_MAGIC_VALID(b, isc_buffer_magic)
 
 /*!
  * Size granularity for dynamically resizable buffers; when reserving
@@ -162,6 +156,8 @@
 #define isc_buffer_availablelength(b) ((b)->length - (b)->used)	   /* e-d */
 /*@}*/
 
+typedef struct isc__dynbuffer isc__dynbuffer_t;
+
 /*!
  * Note that the buffer structure is public.  This is principally so buffer
  * operations can be implemented using macros.  Applications are strongly
@@ -169,8 +165,9 @@
  */
 
 struct isc_buffer {
-	unsigned int magic;
+	uint32_t magic;
 	/*! The size of the data region. */
+
 	unsigned int length;
 	void	    *base ISC_ATTR_SIZED_BY_PTR(length);
 	/*@{*/
@@ -180,13 +177,20 @@ struct isc_buffer {
 	unsigned int active;
 	/*@}*/
 	/*! The extra bytes allocated for static buffer */
-	unsigned int extra;
-	bool	     dynamic;
+	bool dynamic;
 	/*! linkable */
 	ISC_LINK(isc_buffer_t) link;
 	/*! private internal elements */
 	isc_mem_t *mctx;
 };
+
+struct isc__dynbuffer {
+	isc_buffer_t base;
+	size_t	     length;
+	uint8_t	     extra[] ISC_ATTR_COUNTED_BY(length);
+};
+
+constexpr uint32_t isc_buffer_magic = ISC_MAGIC('B', 'u', 'f', '!');
 
 /***
  *** Functions
@@ -464,6 +468,38 @@ isc_buffer_putuint48(isc_buffer_t *restrict b, const uint64_t val);
  *\li	A 48-bit unsigned integer (stored in a 64-bit integer).
  */
 
+static inline isc_result_t
+isc_buffer_peekuint64(const isc_buffer_t *restrict b, uint64_t *valp);
+
+static inline uint64_t
+isc_buffer_getuint64(isc_buffer_t *restrict b);
+
+static inline void
+isc_buffer_putuint64(isc_buffer_t *restrict b, const uint64_t val);
+/*!<
+ * \brief Peek/Read/Write an unsigned 64-bit integer in network byte order
+ * from/to 'b', convert it to/from host byte order.
+ *
+ * Requires:
+ *
+ *\li	'b' is a valid buffer.
+ *
+ *\li	The length of the available region of 'b' is at least 8
+ *	or the buffer has autoreallocation enabled.
+ *
+ * Ensures (for Read):
+ *
+ *\li	The current pointer in 'b' is advanced by 8.
+ *
+ * Ensures (for Write):
+ *
+ *\li	The used pointer in 'b' is advanced by 8.
+ *
+ * Returns (for Peek and Read):
+ *
+ *\li	A 64-bit unsigned integer (stored in a 64-bit integer).
+ */
+
 static inline void
 isc_buffer_putmem(isc_buffer_t *restrict b, const unsigned char *restrict base,
 		  const unsigned int length);
@@ -585,18 +621,18 @@ isc_buffer_init(isc_buffer_t *restrict b, void *base,
 	REQUIRE(b != NULL);
 
 	*b = (isc_buffer_t){
+		.magic = isc_buffer_magic,
 		.base = base,
 		.length = length,
 		.link = ISC_LINK_INITIALIZER,
-		.magic = ISC_BUFFER_MAGIC,
 	};
 }
 
 static inline void
 isc_buffer_initnull(isc_buffer_t *restrict b) {
 	*b = (isc_buffer_t){
+		.magic = isc_buffer_magic,
 		.link = ISC_LINK_INITIALIZER,
-		.magic = ISC_BUFFER_MAGIC,
 	};
 }
 
@@ -980,6 +1016,35 @@ isc_buffer_putuint48(isc_buffer_t *restrict b, const uint64_t val) {
 	ISC_U48TO8_BE(cp, val);
 }
 
+static inline isc_result_t
+isc_buffer_peekuint64(const isc_buffer_t *restrict b, uint64_t *valp) {
+	ISC_BUFFER_PEEK_CHECK(b, sizeof(*valp));
+
+	uint8_t *cp = isc_buffer_current(b);
+
+	SET_IF_NOT_NULL(valp, ISC_U8TO64_BE(cp));
+	return ISC_R_SUCCESS;
+}
+
+static inline uint64_t
+isc_buffer_getuint64(isc_buffer_t *restrict b) {
+	uint64_t     val = 0;
+	isc_result_t result = isc_buffer_peekuint64(b, &val);
+	ENSURE(result == ISC_R_SUCCESS);
+	b->current += sizeof(val);
+	return val;
+}
+
+static inline void
+isc_buffer_putuint64(isc_buffer_t *restrict b, const uint64_t val) {
+	ISC_BUFFER_PUT_RESERVE(b, val, sizeof(val));
+
+	uint8_t *cp = isc_buffer_used(b);
+	b->used += sizeof(val);
+
+	ISC_U64TO8_BE(cp, val);
+}
+
 static inline void
 isc_buffer_putmem(isc_buffer_t *restrict b, const unsigned char *restrict base,
 		  const unsigned int length) {
@@ -1095,16 +1160,16 @@ isc_buffer_compact(isc_buffer_t *restrict b) {
 static inline void
 isc_buffer_allocate(isc_mem_t	      *mctx, isc_buffer_t **restrict dbufp,
 		    const unsigned int length) {
+	isc__dynbuffer_t *dynbuf;
+
 	REQUIRE(dbufp != NULL && *dbufp == NULL);
 
-	isc_buffer_t *dbuf = isc_mem_get(mctx, sizeof(*dbuf) + length);
-	uint8_t	     *bdata = (uint8_t *)dbuf + sizeof(*dbuf);
+	dynbuf = isc_mem_get(mctx, STRUCT_FLEX_SIZE(dynbuf, extra, length));
+	isc_buffer_init(&dynbuf->base, dynbuf->extra, length);
+	dynbuf->length = length;
+	isc_buffer_setmctx(&dynbuf->base, mctx);
 
-	isc_buffer_init(dbuf, bdata, length);
-	dbuf->extra = length;
-	isc_buffer_setmctx(dbuf, mctx);
-
-	*dbufp = dbuf;
+	*dbufp = &dynbuf->base;
 }
 
 static inline void
@@ -1171,20 +1236,23 @@ isc_buffer_reserve(isc_buffer_t *restrict dbuf, const unsigned int size) {
 }
 
 static inline void
-isc_buffer_free(isc_buffer_t **restrict dbufp) {
+isc_buffer_free(isc_buffer_t **dbufp) {
+	isc__dynbuffer_t *dynbuf;
+	isc_mem_t	 *mctx;
+
 	REQUIRE(dbufp != NULL && ISC_BUFFER_VALID(*dbufp));
 	REQUIRE((*dbufp)->mctx != NULL);
 
-	isc_buffer_t *dbuf = *dbufp;
-	isc_mem_t    *mctx = dbuf->mctx;
-	unsigned int  extra = dbuf->extra;
-
+	dynbuf = (void *)*dbufp;
 	*dbufp = NULL; /* destroy external reference */
 
-	isc_buffer_clearmctx(dbuf);
+	mctx = dynbuf->base.mctx;
 
-	isc_buffer_invalidate(dbuf);
-	isc_mem_put(mctx, dbuf, sizeof(*dbuf) + extra);
+	isc_buffer_clearmctx(&dynbuf->base);
+	isc_buffer_invalidate(&dynbuf->base);
+
+	isc_mem_put(mctx, dynbuf,
+		    STRUCT_FLEX_SIZE(dynbuf, extra, dynbuf->length));
 }
 
 static inline isc_result_t
