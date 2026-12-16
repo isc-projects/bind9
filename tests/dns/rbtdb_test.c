@@ -25,10 +25,13 @@
 
 #include <isc/util.h>
 
+#include <dns/callbacks.h>
+#include <dns/diff.h>
 #include <dns/rbt.h>
 #include <dns/rdata.h>
 #include <dns/rdatalist.h>
 #include <dns/rdataset.h>
+#include <dns/rdatasetiter.h>
 #include <dns/rdataslab.h>
 #include <dns/rdatastruct.h>
 
@@ -459,12 +462,458 @@ ISC_RUN_TEST_IMPL(zone_nodes_outside_zone) {
 	assert_null(db);
 }
 
+#define ZONE_RRSIG1                                                  \
+	"A 8 2 300 20300101000000 20200101000000 4660 example.org. " \
+	"c2lnbmF0dXJlMQ=="
+#define ZONE_RRSIG2                                                   \
+	"A 8 2 300 20300101000000 20200101000000 22136 example.org. " \
+	"c2lnbmF0dXJlMg=="
+
+/*
+ * Make 'rdataset' from the single rdata 'rdatastr' of type 'rtype'.
+ */
+static void
+zone_makerdataset(dns_rdatatype_t rtype, const char *rdatastr, dns_ttl_t ttl,
+		  unsigned char *rdatabuf, size_t rdatabuflen,
+		  dns_rdata_t *rdata, dns_rdatalist_t *rdatalist,
+		  dns_rdataset_t *rdataset) {
+	isc_result_t result;
+
+	dns_rdata_init(rdata);
+	result = dns_test_rdatafromstring(rdata, dns_rdataclass_in, rtype,
+					  rdatabuf, rdatabuflen, rdatastr,
+					  false);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdatalist_init(rdatalist);
+	rdatalist->rdclass = dns_rdataclass_in;
+	rdatalist->type = rtype;
+	if (rtype == dns_rdatatype_rrsig) {
+		rdatalist->covers = dns_rdata_covers(rdata);
+	}
+	rdatalist->ttl = ttl;
+	ISC_LIST_APPEND(rdatalist->rdata, rdata, link);
+
+	dns_rdataset_init(rdataset);
+	dns_rdatalist_tordataset(rdatalist, rdataset);
+}
+
+/*
+ * Apply 'op' with the single rdata 'rdatastr' to the RRset of 'rtype' at
+ * 'owner' in 'version', the way a dynamic update does.
+ */
+static isc_result_t
+zone_update(dns_db_t *db, dns_dbversion_t *version, const char *owner,
+	    dns_rdatatype_t rtype, const char *rdatastr, dns_diffop_t op) {
+	isc_result_t result, update_result;
+	dns_fixedname_t fowner;
+	dns_rdata_t rdata;
+	dns_rdatalist_t rdatalist;
+	dns_rdataset_t rdataset;
+	dns_rdatacallbacks_t callbacks;
+	unsigned char rdatabuf[256];
+
+	dns_test_namefromstring(owner, &fowner);
+	zone_makerdataset(rtype, rdatastr, 300, rdatabuf, sizeof(rdatabuf),
+			  &rdata, &rdatalist, &rdataset);
+
+	dns_rdatacallbacks_init(&callbacks);
+	result = dns_db_beginupdate(db, version, &callbacks);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	update_result = callbacks.update(callbacks.add_private,
+					 dns_fixedname_name(&fowner), &rdataset,
+					 op);
+
+	result = dns_db_commitupdate(db, &callbacks);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_disassociate(&rdataset);
+
+	return update_result;
+}
+
+/*
+ * Replace the RRSIG RRset at 'node' with 'rdatastr' and a re-signing time,
+ * so that dns__rbtdb_add() itself schedules the new header.
+ */
+static void
+zone_addresign(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
+	       const char *rdatastr, dns_ttl_t ttl) {
+	isc_result_t result;
+	dns_rdata_t rdata;
+	dns_rdatalist_t rdatalist;
+	dns_rdataset_t rdataset;
+	unsigned char rdatabuf[256];
+
+	zone_makerdataset(dns_rdatatype_rrsig, rdatastr, ttl, rdatabuf,
+			  sizeof(rdatabuf), &rdata, &rdatalist, &rdataset);
+	rdataset.attributes |= DNS_RDATASETATTR_RESIGN;
+	rdataset.resign = 1893455700;
+
+	result = dns_db_addrdataset(db, node, version, 0, &rdataset, 0, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_disassociate(&rdataset);
+}
+
+/*
+ * Count the headers, of all versions, that 'owner' holds for
+ * 'rtype'/'covers'.
+ */
+static size_t
+zone_countheaders(dns_db_t *db, const char *owner, dns_rdatatype_t rtype,
+		  dns_rdatatype_t covers) {
+	isc_result_t result;
+	dns_rbtdb_t *rbtdb = (dns_rbtdb_t *)db;
+	dns_fixedname_t fowner;
+	dns_dbnode_t *node = NULL;
+	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
+	size_t count = 0;
+
+	dns_test_namefromstring(owner, &fowner);
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rbtnode_t *rbtnode = (dns_rbtnode_t *)node;
+	isc_rwlock_t *nlock = &rbtdb->node_locks[rbtnode->locknum].lock;
+
+	NODE_RDLOCK(nlock, &nlocktype);
+	for (dns_slabheader_t *top = rbtnode->data; top != NULL;
+	     top = top->next)
+	{
+		if (top->type != DNS_TYPEPAIR_VALUE(rtype, covers)) {
+			continue;
+		}
+		for (dns_slabheader_t *header = top; header != NULL;
+		     header = header->down)
+		{
+			count++;
+		}
+	}
+	NODE_UNLOCK(nlock, &nlocktype);
+
+	dns_db_detachnode(db, &node);
+
+	return count;
+}
+
+/*
+ * Count the records that 'version' has in the RRset of 'rtype' at 'owner'.
+ */
+static unsigned int
+zone_countrecords(dns_db_t *db, dns_dbversion_t *version, const char *owner,
+		  dns_rdatatype_t rtype) {
+	isc_result_t result;
+	dns_fixedname_t fowner;
+	dns_dbnode_t *node = NULL;
+	dns_rdataset_t rdataset;
+	unsigned int count;
+
+	dns_test_namefromstring(owner, &fowner);
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_init(&rdataset);
+	result = dns_db_findrdataset(db, node, version, rtype, 0, 0, &rdataset,
+				     NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	count = dns_rdataset_count(&rdataset);
+
+	dns_rdataset_disassociate(&rdataset);
+	dns_db_detachnode(db, &node);
+
+	return count;
+}
+
+/*
+ * The RRSIG header that the current version has at 'owner' is scheduled
+ * for re-signing, and no other header is.
+ */
+static void
+zone_checkscheduled(dns_db_t *db, const char *owner) {
+	isc_result_t result;
+	dns_rbtdb_t *rbtdb = (dns_rbtdb_t *)db;
+	dns_fixedname_t fowner;
+	dns_dbnode_t *node = NULL;
+	dns_rdataset_t rdataset;
+	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
+
+	dns_test_namefromstring(owner, &fowner);
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_rdataset_init(&rdataset);
+	result = dns_db_findrdataset(db, node, NULL, dns_rdatatype_rrsig,
+				     dns_rdatatype_a, 0, &rdataset, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_true((rdataset.attributes & DNS_RDATASETATTR_RESIGN) != 0);
+
+	unsigned int locknum = ((dns_rbtnode_t *)node)->locknum;
+	isc_rwlock_t *nlock = &rbtdb->node_locks[locknum].lock;
+
+	NODE_RDLOCK(nlock, &nlocktype);
+	assert_ptr_equal(isc_heap_element(rbtdb->heaps[locknum], 1),
+			 dns_slabheader_fromrdataset(&rdataset));
+	assert_null(isc_heap_element(rbtdb->heaps[locknum], 2));
+	NODE_UNLOCK(nlock, &nlocktype);
+
+	dns_rdataset_disassociate(&rdataset);
+	dns_db_detachnode(db, &node);
+}
+
+/*
+ * An open version that changes an RRset again and again keeps one
+ * header of its own for it, not one for each change.  Neither the commit
+ * nor the rollback of the version needs the headers that were replaced
+ * on the way.
+ */
+ISC_RUN_TEST_IMPL(zone_superseded_in_version) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbnode_t *node = NULL;
+	dns_dbversion_t *version = NULL;
+	dns_fixedname_t forigin, fowner;
+	const char *owner = "www.example.org.";
+
+	dns_test_namefromstring("example.org.", &forigin);
+	dns_test_namefromstring(owner, &fowner);
+
+	result = dns_db_create(mctx, "rbt", dns_fixedname_name(&forigin),
+			       dns_dbtype_zone, dns_rdataclass_in, 0, NULL,
+			       &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_non_null(db);
+
+	zone_addrecord(db, owner, dns_rdatatype_a, "10.0.0.1");
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 1);
+
+	/*
+	 * Three changes, committed: the header of the open version and
+	 * the one of the current version, at every step.
+	 */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.2",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_DEL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	assert_int_equal(zone_countrecords(db, version, owner, dns_rdatatype_a),
+			 2);
+	dns_db_closeversion(db, &version, true);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 1);
+	assert_int_equal(zone_countrecords(db, NULL, owner, dns_rdatatype_a),
+			 2);
+
+	/*
+	 * The RRset removed and added again, rolled back: the current
+	 * version keeps its data.
+	 */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.2",
+			     DNS_DIFFOP_DEL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_DEL);
+	assert_int_equal(result, DNS_R_NXRRSET);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.2",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	assert_int_equal(zone_countrecords(db, version, owner, dns_rdatatype_a),
+			 1);
+	dns_db_closeversion(db, &version, false);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 1);
+	assert_int_equal(zone_countrecords(db, NULL, owner, dns_rdatatype_a),
+			 2);
+
+	/*
+	 * A header that is scheduled for re-signing, then replaced twice
+	 * in a version that is rolled back, is the only scheduled header
+	 * afterwards.
+	 */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_rrsig,
+			     ZONE_RRSIG1, DNS_DIFFOP_ADDRESIGN);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	dns_db_closeversion(db, &version, true);
+	zone_checkscheduled(db, owner);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_rrsig,
+			     ZONE_RRSIG2, DNS_DIFFOP_ADDRESIGN);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_rrsig,
+			     ZONE_RRSIG1, DNS_DIFFOP_DELRESIGN);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 2);
+	dns_db_closeversion(db, &version, false);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 1);
+	zone_checkscheduled(db, owner);
+
+	/*
+	 * The same with rdatasets that carry their re-signing time.  The
+	 * second one changes the TTL only.
+	 */
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	zone_addresign(db, node, version, ZONE_RRSIG2, 300);
+	zone_addresign(db, node, version, ZONE_RRSIG2, 600);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 2);
+	dns_db_detachnode(db, &node);
+	dns_db_closeversion(db, &version, false);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 1);
+	zone_checkscheduled(db, owner);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
+/*
+ * A header that an open version replaced stays valid for the rdataset
+ * iterator that stands on it and for the rdataset that is bound to it.
+ * The iterator finds its way on from it after the version has replaced
+ * the header above it too, and only the header that replaced it is
+ * scheduled for re-signing.
+ */
+ISC_RUN_TEST_IMPL(zone_superseded_in_use) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbnode_t *node = NULL;
+	dns_dbversion_t *version = NULL;
+	dns_rdatasetiter_t *iter = NULL;
+	dns_rdataset_t rdataset = DNS_RDATASET_INIT;
+	dns_fixedname_t forigin, fowner;
+	const char *owner = "www.example.org.";
+
+	dns_test_namefromstring("example.org.", &forigin);
+	dns_test_namefromstring(owner, &fowner);
+
+	result = dns_db_create(mctx, "rbt", dns_fixedname_name(&forigin),
+			       dns_dbtype_zone, dns_rdataclass_in, 0, NULL,
+			       &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_non_null(db);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = dns_db_allrdatasets(db, node, version, 0, 0, &iter);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = dns_rdatasetiter_first(iter);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.2",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_DEL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+
+	/* The iterator still has the RRset as it found it. */
+	dns_rdatasetiter_current(iter, &rdataset);
+	assert_int_equal(dns_rdataset_count(&rdataset), 1);
+
+	result = dns_rdatasetiter_next(iter);
+	assert_int_equal(result, ISC_R_NOMORE);
+	dns_rdatasetiter_destroy(&iter);
+
+	/* And so has the rdataset, after one more change. */
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 2);
+	assert_int_equal(dns_rdataset_count(&rdataset), 1);
+
+	dns_rdataset_disassociate(&rdataset);
+	dns_db_detachnode(db, &node);
+	dns_db_closeversion(db, &version, true);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_a, 0), 1);
+	assert_int_equal(zone_countrecords(db, NULL, owner, dns_rdatatype_a),
+			 2);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = dns_db_findnode(db, dns_fixedname_name(&fowner), false, &node);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	zone_addresign(db, node, version, ZONE_RRSIG1, 300);
+
+	result = dns_db_findrdataset(db, node, version, dns_rdatatype_rrsig,
+				     dns_rdatatype_a, 0, &rdataset, NULL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	zone_addresign(db, node, version, ZONE_RRSIG2, 300);
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 2);
+	assert_int_equal(dns_rdataset_count(&rdataset), 1);
+
+	dns_rdataset_disassociate(&rdataset);
+	dns_db_detachnode(db, &node);
+	dns_db_closeversion(db, &version, true);
+
+	assert_int_equal(zone_countheaders(db, owner, dns_rdatatype_rrsig,
+					   dns_rdatatype_a),
+			 1);
+	zone_checkscheduled(db, owner);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY_CUSTOM(ncache_add_over_ancient_secure, setup_managers,
 		      teardown_managers)
 ISC_TEST_ENTRY_CUSTOM(proof_rdataset_survives_expiration_cleanup,
 		      setup_managers, teardown_managers)
 ISC_TEST_ENTRY(zone_nodes_outside_zone)
+ISC_TEST_ENTRY(zone_superseded_in_version)
+ISC_TEST_ENTRY(zone_superseded_in_use)
 ISC_TEST_LIST_END
 
 ISC_TEST_MAIN
