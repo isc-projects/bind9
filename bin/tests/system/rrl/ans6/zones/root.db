@@ -1,0 +1,6 @@
+$ORIGIN .
+$TTL 300
+@		SOA	. . 0 0 0 0 300
+@		NS	a.root-servers.nil.
+tld3.		NS	ns.tld3.
+ns.tld3.	A	10.53.0.3
