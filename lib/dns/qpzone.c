@@ -1997,14 +1997,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 					flags, qpdb->maxrrperset, &merged);
 			}
 			if (result == ISC_R_SUCCESS) {
-				/*
-				 * If 'header' has the same serial number as
-				 * we do, we could clean it up now if we knew
-				 * that our caller had no references to it.
-				 * We don't know this, however, so we leave it
-				 * alone.  It will get cleaned up when
-				 * clean_zone_node() runs.
-				 */
 				dns_vecheader_unref(newheader);
 				newheader = merged;
 				/*
@@ -2061,6 +2053,21 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			UNLOCK(&qpdb->heap->lock);
 			dns_vecheader_unref(header);
 		} else {
+			/*
+			 * A header with our own serial number was made
+			 * earlier in this open version.  No other version
+			 * can see it, and both the commit and the rollback
+			 * of this version discard it now that a newer header
+			 * replaces it.  Release it at once instead of at
+			 * closeversion(), so that repeated changes of an
+			 * RRset in one version do not keep a copy of the
+			 * RRset each.  A bound rdataset and an rdataset
+			 * iterator hold their own references to the header,
+			 * and the IGNORE attribute keeps it out of the resign
+			 * heap from now on.
+			 */
+			bool superseded = header->serial == version->serial;
+
 			if (RESIGN(newheader)) {
 				isc_result_t unregister_result;
 
@@ -2069,13 +2076,21 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 				unregister_result = resign_unregister(
 					qpdb->heap, node, header);
 				UNLOCK(&qpdb->heap->lock);
-				if (unregister_result == ISC_R_SUCCESS) {
+				if (unregister_result == ISC_R_SUCCESS &&
+				    !superseded)
+				{
 					resign_rollback(
 						qpdb, node, version,
 						header DNS__DB_FLARG_PASS);
 				}
 			}
 
+			if (superseded) {
+				ISC_SLIST_PTR_REMOVE(header_p, header,
+						     next_header);
+				DNS_VECHEADER_SETATTR(header,
+						      DNS_VECHEADERATTR_IGNORE);
+			}
 			ISC_SLIST_PREPEND(foundtop->headers, newheader,
 					  next_header);
 
@@ -2085,6 +2100,14 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			}
 			maybe_update_recordsandsize(false, version, header,
 						    nodename->length);
+
+			if (superseded) {
+				LOCK(&qpdb->heap->lock);
+				(void)resign_unregister(qpdb->heap, node,
+							header);
+				UNLOCK(&qpdb->heap->lock);
+				dns_vecheader_unref(header);
+			}
 		}
 	} else {
 		/*
@@ -2535,8 +2558,12 @@ setsigningtime(dns_db_t *db, dns_dbnode_t *dbnode, dns_rdataset_t *rdataset,
 			/* No heap adjustment needed if neither direction
 			 * indicates sooner */
 		}
-	} else if (resign != 0) {
-		/* Element not in heap, add it */
+	} else if (resign != 0 && !IGNORE(header)) {
+		/*
+		 * Element not in heap, add it; but not a header that is to
+		 * be ignored.  One that its version replaced is in no chain
+		 * any more, so nothing would take it out of the heap again.
+		 */
 		header->resign = dns_time64_from32(resign);
 		DNS_VECHEADER_SETATTR(header, DNS_VECHEADERATTR_RESIGN);
 
@@ -4287,11 +4314,28 @@ getoriginnode(dns_db_t *db, dns_dbnode_t **nodep DNS__DB_FLARG) {
  * Rdataset Iterator Methods
  */
 
+/*
+ * The iterator holds a reference to its current header.  An open version
+ * releases a header of its own as soon as it replaces it, and the caller
+ * is free to do that between a step of the iterator and
+ * rdatasetiter_current().
+ */
+static void
+rdatasetiter_release(qpdb_rdatasetiter_t *qrditer) {
+	if (qrditer->current != NULL) {
+		dns_vecheader_unref(qrditer->current);
+		qrditer->current = NULL;
+	}
+	qrditer->currenttop = NULL;
+}
+
 static void
 rdatasetiter_destroy(dns_rdatasetiter_t **iteratorp DNS__DB_FLARG) {
 	qpdb_rdatasetiter_t *qrditer = NULL;
 
 	qrditer = (qpdb_rdatasetiter_t *)(*iteratorp);
+
+	rdatasetiter_release(qrditer);
 
 	if (qrditer->common.version != NULL) {
 		closeversion(qrditer->common.db, &qrditer->common.version,
@@ -4311,8 +4355,7 @@ rdatasetiter_first(dns_rdatasetiter_t *iterator DNS__DB_FLARG) {
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 	isc_rwlock_t *nlock = qpzone_get_lock(node);
 
-	qrditer->currenttop = NULL;
-	qrditer->current = NULL;
+	rdatasetiter_release(qrditer);
 
 	NODE_RDLOCK(nlock, &nlocktype);
 
@@ -4320,6 +4363,7 @@ rdatasetiter_first(dns_rdatasetiter_t *iterator DNS__DB_FLARG) {
 		qrditer->current = first_existing_header(top, version->serial);
 
 		if (qrditer->current != NULL) {
+			dns_vecheader_ref(qrditer->current);
 			qrditer->currenttop = top;
 			break;
 		}
@@ -4350,8 +4394,7 @@ rdatasetiter_next(dns_rdatasetiter_t *iterator DNS__DB_FLARG) {
 	NODE_RDLOCK(nlock, &nlocktype);
 
 	from = ISC_SLIST_NEXT(qrditer->currenttop, next_type);
-	qrditer->currenttop = NULL;
-	qrditer->current = NULL;
+	rdatasetiter_release(qrditer);
 
 	/*
 	 * Find the start of the header chain for the next type.
@@ -4361,6 +4404,7 @@ rdatasetiter_next(dns_rdatasetiter_t *iterator DNS__DB_FLARG) {
 			qrditer->current =
 				first_existing_header(top, version->serial);
 			if (qrditer->current != NULL) {
+				dns_vecheader_ref(qrditer->current);
 				qrditer->currenttop = top;
 				break;
 			}
@@ -5243,13 +5287,17 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 	 * IGNORE rdatasets between the top of the chain and the first real
 	 * data.  We skip over them.
 	 */
+	dns_vecheader_t **header_p = NULL;
 	dns_vecheader_t *header = NULL;
+	bool superseded = false;
 	if (foundtop != NULL) {
-		ISC_SLIST_FOREACH(tmp, foundtop->headers, next_header) {
-			if (!IGNORE(tmp)) {
-				header = tmp;
+		ISC_SLIST_FOREACH_PTR(p, &ISC_SLIST_HEAD(foundtop->headers)) {
+			if (!IGNORE(*p)) {
+				header_p = p;
+				header = *p;
 				break;
 			}
+			ISC_SLIST_PTR_ADVANCE(p, next_header);
 		}
 	}
 	if (header != NULL && header->count != 0) {
@@ -5327,6 +5375,15 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 		maybe_update_recordsandsize(false, version, header,
 					    nodename->length);
 
+		/*
+		 * A header that this open version made is released when it
+		 * is replaced; see add().
+		 */
+		superseded = header->serial == version->serial;
+		if (superseded) {
+			ISC_SLIST_PTR_REMOVE(header_p, header, next_header);
+			DNS_VECHEADER_SETATTR(header, DNS_VECHEADERATTR_IGNORE);
+		}
 		ISC_SLIST_PREPEND(foundtop->headers, newheader, next_header);
 
 		node->dirty = true;
@@ -5336,7 +5393,7 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 		LOCK(&qpdb->heap->lock);
 		unregister_result = resign_unregister(qpdb->heap, node, header);
 		UNLOCK(&qpdb->heap->lock);
-		if (unregister_result == ISC_R_SUCCESS) {
+		if (unregister_result == ISC_R_SUCCESS && !superseded) {
 			resign_rollback(qpdb, node, version,
 					header DNS__DB_FLARG_PASS);
 		}
@@ -5364,6 +5421,10 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 	    (options & DNS_DBSUB_WANTOLD) != 0)
 	{
 		bindrdataset(qpdb, header, newrdataset DNS__DB_FLARG_PASS);
+	}
+
+	if (superseded) {
+		dns_vecheader_unref(header);
 	}
 
 unlock:
