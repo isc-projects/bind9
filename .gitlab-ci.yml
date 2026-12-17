@@ -1145,6 +1145,8 @@ cross-version-config-tests:
     untracked: true
     expire_in: "1 day"
     when: always
+  # Removal of allow-*-on config options. See B!13109.
+  allow_failure: true
 
 # Jobs for regular GCC builds on Alpine Linux 3.24 (amd64)
 
