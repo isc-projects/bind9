@@ -2673,7 +2673,7 @@ query_stale_refresh_ncache(ns_client_t *client, dns_rdataset_t *rdataset) {
 }
 
 static void
-query_prefetch(ns_client_t *client, dns_name_t *qname,
+query_prefetch(ns_client_t *client, dns_name_t *qname, dns_rdatatype_t qtype,
 	       dns_rdataset_t *rdataset) {
 	CTRACE(ISC_LOG_DEBUG(3), "query_prefetch");
 
@@ -2692,7 +2692,7 @@ query_prefetch(ns_client_t *client, dns_name_t *qname,
 		return;
 	}
 
-	fetch_and_forget(client, qname, rdataset->type, RECTYPE_PREFETCH);
+	fetch_and_forget(client, qname, qtype, RECTYPE_PREFETCH);
 
 	dns_rdataset_clearprefetch(rdataset);
 	ns_stats_increment(client->manager->sctx->nsstats,
@@ -7856,6 +7856,7 @@ query_respond_any(query_ctx_t *qctx) {
 				name = (qctx->fname != NULL) ? qctx->fname
 							     : qctx->tname;
 				query_prefetch(qctx->client, name,
+					       qctx->rdataset->type,
 					       qctx->rdataset);
 			}
 
@@ -8047,7 +8048,7 @@ query_addanswer(query_ctx_t *qctx) {
 	} else {
 		if (!qctx->is_zone && RECURSIONOK(qctx->client)) {
 			query_prefetch(qctx->client, qctx->fname,
-				       qctx->rdataset);
+				       qctx->rdataset->type, qctx->rdataset);
 		}
 		if (WANTDNSSEC(qctx->client) && qctx->sigrdataset != NULL) {
 			sigrdatasetp = &qctx->sigrdataset;
@@ -10367,8 +10368,15 @@ query_cname(query_ctx_t *qctx) {
 		qctx->noqname = NULL;
 	}
 
+	/*
+	 * Prefetch with the type the client asked for, as a cache miss
+	 * would. Some servers answer a CNAME query with NODATA although
+	 * they answer other types with the CNAME, and that NODATA would
+	 * replace the CNAME in the cache.
+	 */
 	if (!qctx->is_zone && RECURSIONOK(qctx->client)) {
-		query_prefetch(qctx->client, qctx->fname, qctx->rdataset);
+		query_prefetch(qctx->client, qctx->fname, qctx->qtype,
+			       qctx->rdataset);
 	}
 
 	query_addrrset(qctx, &qctx->fname, &qctx->rdataset, sigrdatasetp,
@@ -10470,7 +10478,8 @@ query_dname(query_ctx_t *qctx) {
 	}
 
 	if (!qctx->is_zone && RECURSIONOK(qctx->client)) {
-		query_prefetch(qctx->client, qctx->fname, qctx->rdataset);
+		query_prefetch(qctx->client, qctx->fname, qctx->rdataset->type,
+			       qctx->rdataset);
 	}
 	query_addrrset(qctx, &qctx->fname, &qctx->rdataset, sigrdatasetp,
 		       qctx->dbuf, DNS_SECTION_ANSWER);
