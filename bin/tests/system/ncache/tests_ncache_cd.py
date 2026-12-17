@@ -83,8 +83,8 @@ def test_cd_cname_answer_meets_cached_cname_nodata(ns2):
     CNAME, as some load balancers do.  A CD=0 CNAME query gets the NODATA
     validated as insecure and cached.  A CD=1 A query then starts a
     non-validating fetch, whose CNAME answer is less trusted than that
-    negative entry.  ns2 must follow the CNAME all the same: the entry
-    denies the CNAME type and says nothing about A.
+    negative entry. Because the cache denies the CNAME type (insecurely)
+    and has no information about the target, ns2 must follow the CNAME.
     """
     msg = isctest.query.create(ALIAS, "CNAME")
     res = isctest.query.udp(msg, ns2.ip)
@@ -96,6 +96,6 @@ def test_cd_cname_answer_meets_cached_cname_nodata(ns2):
     res = isctest.query.udp(msg, ns2.ip)
     isctest.check.noerror(res)
     assert res.answer == [
-        dns.rrset.from_text(ALIAS, 300, "IN", "CNAME", TARGET),
+        dns.rrset.from_text(ALIAS, 16, "IN", "CNAME", TARGET),
         dns.rrset.from_text(TARGET, 300, "IN", "A", "192.0.2.1"),
     ], res

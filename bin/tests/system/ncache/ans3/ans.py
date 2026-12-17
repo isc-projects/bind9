@@ -23,12 +23,18 @@ class CnameForAddressQueryHandler(SingleResponseHandler):
     """
     Answer an A query for www.gslb.example with a CNAME that the zone does
     not hold.  Queries of any other type for that name are not matched and
-    get the zone's response; for CNAME that is NODATA.
+    get the zone's response; for CNAME that is NODATA.  The TTL of the CNAME
+    is the lowest that ns2, with "prefetch 10 16", prefetches.
     """
 
     matcher = Qname("www.gslb.example.") & Qtype(dns.rdatatype.A)
     answer = [
-        rrset(matcher.of(Qname).qname, dns.rdatatype.CNAME, "target.gslb.example.")
+        rrset(
+            matcher.of(Qname).qname,
+            dns.rdatatype.CNAME,
+            "target.gslb.example.",
+            ttl=16,
+        )
     ]
 
 
