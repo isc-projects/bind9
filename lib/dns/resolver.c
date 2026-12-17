@@ -5296,6 +5296,51 @@ fctx_setresult(fetchctx_t *fctx, dns_rdataset_t *rdataset) {
 	return result;
 }
 
+/*
+ * A negative cache entry for CNAME or DNAME says only that a query for
+ * that type got no data. It is not an answer for any other type, and
+ * cache lookups for other types ignore it. Return true if the cache kept
+ * such an entry (now bound to 'added') in preference to the less trusted
+ * CNAME or DNAME in 'rdataset' that answers this fetch.
+ */
+static bool
+alias_blocked_by_ncache(fetchctx_t *fctx, dns_rdataset_t *rdataset,
+			dns_rdataset_t *added) {
+	return (rdataset->type == dns_rdatatype_cname ||
+		rdataset->type == dns_rdatatype_dname) &&
+	       rdataset->type != fctx->type && added != NULL &&
+	       dns_rdataset_isassociated(added) && NEGATIVE(added) &&
+	       added->covers == rdataset->type;
+}
+
+static isc_result_t
+cache_rdataset(fetchctx_t *fctx, dns_dbnode_t *node, isc_stdtime_t now,
+	       dns_rdataset_t *rdataset, unsigned int options,
+	       dns_rdataset_t *added) {
+	isc_result_t result;
+
+	result = dns_db_addrdataset(fctx->cache, node, NULL, now, rdataset,
+				    options, added);
+
+	/*
+	 * Without the alias, the fetch would report the negative entry as
+	 * NODATA for a type it does not cover. Replace the entry instead,
+	 * unless DNSSEC validated it as secure: less trusted data never
+	 * replaces a validated denial.
+	 */
+	if (result == DNS_R_UNCHANGED &&
+	    alias_blocked_by_ncache(fctx, rdataset, added) &&
+	    added->trust < dns_trust_secure)
+	{
+		dns_rdataset_disassociate(added);
+		result = dns_db_addrdataset(fctx->cache, node, NULL, now,
+					    rdataset, options | DNS_DBADD_FORCE,
+					    added);
+	}
+
+	return result;
+}
+
 static bool
 get_and_check_signer_name(dns_name_t *signer, dns_rdataset_t *sigrdataset) {
 	dns_rdata_rrsig_t rrsig;
@@ -5641,8 +5686,8 @@ validated(void *arg) {
 	if ((fctx->options & DNS_FETCHOPT_PREFETCH) != 0) {
 		options = DNS_DBADD_PREFETCH;
 	}
-	result = dns_db_addrdataset(fctx->cache, node, NULL, now, val->rdataset,
-				    options, ardataset);
+	result = cache_rdataset(fctx, node, now, val->rdataset, options,
+				ardataset);
 	if (result != ISC_R_SUCCESS && result != DNS_R_UNCHANGED) {
 		goto noanswer_response;
 	}
@@ -6303,8 +6348,8 @@ cache_name(fetchctx_t *fctx, dns_name_t *name, dns_message_t *message,
 					equalok = DNS_DBADD_EQUALOK;
 				}
 				addedrdataset = ardataset;
-				result = dns_db_addrdataset(
-					fctx->cache, node, NULL, now, rdataset,
+				result = cache_rdataset(
+					fctx, node, now, rdataset,
 					options | equalok, addedrdataset);
 				if (result == DNS_R_UNCHANGED) {
 					result = ISC_R_SUCCESS;
@@ -6454,9 +6499,8 @@ cache_name(fetchctx_t *fctx, dns_name_t *name, dns_message_t *message,
 			/*
 			 * Now we can add the rdataset.
 			 */
-			result = dns_db_addrdataset(fctx->cache, node, NULL,
-						    now, rdataset, options,
-						    addedrdataset);
+			result = cache_rdataset(fctx, node, now, rdataset,
+						options, addedrdataset);
 
 			if (result == DNS_R_UNCHANGED) {
 				if (ANSWER(rdataset) && ardataset != NULL &&
