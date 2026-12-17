@@ -22,6 +22,7 @@
 #include <isc/async.h>
 #include <isc/atomic.h>
 #include <isc/file.h>
+#include <isc/hash.h>
 #include <isc/hashmap.h>
 #include <isc/heap.h>
 #include <isc/hex.h>
@@ -311,11 +312,11 @@ qpznode_erefs_increment(qpznode_t *node DNS__DB_FLARG);
  * Constructor and destructor for qpz_changed_t
  */
 static qpz_changed_t *
-qpz_changed_new(isc_mem_t *mctx, qpznode_t *node DNS__DB_FLARG) {
+qpz_changed_new(isc_mem_t *mctx, qpznode_t *node, bool dirty DNS__DB_FLARG) {
 	qpz_changed_t *changed = isc_mem_get(mctx, sizeof(qpz_changed_t));
 	*changed = (qpz_changed_t){
 		.node = node,
-		.dirty = false,
+		.dirty = dirty,
 		.link = ISC_LINK_INITIALIZER,
 	};
 	qpznode_acquire(node DNS__DB_FLARG_PASS);
@@ -1869,19 +1870,23 @@ cname_and_other(qpznode_t *node, uint32_t serial) {
 	return false;
 }
 
-static qpz_changed_t *
-add_changed(qpzonedb_t *qpdb, qpznode_t *node,
-	    qpz_version_t *version DNS__DB_FLARG) {
-	qpz_changed_t *changed = qpz_changed_new(qpdb->common.mctx,
-						 node DNS__DB_FLARG_PASS);
+/*
+ * Add a record for 'node' to the changed list of the writer 'version'.  A
+ * version adds one when it puts its first header into an RRset, and not when
+ * it replaces a header of its own, so the list grows with the number of
+ * RRsets the version changes and not with the number of changes.  'dirty'
+ * means that the new header shadows an older one that needs cleaning later.
+ */
+static void
+add_changed(qpzonedb_t *qpdb, qpznode_t *node, qpz_version_t *version,
+	    bool dirty DNS__DB_FLARG) {
+	qpz_changed_t *changed = qpz_changed_new(qpdb->common.mctx, node,
+						 dirty DNS__DB_FLARG_PASS);
 
 	RWLOCK(&qpdb->lock, isc_rwlocktype_write);
 	REQUIRE(version->writer);
-
 	ISC_LIST_INITANDAPPEND(version->changed_list, changed, link);
 	RWUNLOCK(&qpdb->lock, isc_rwlocktype_write);
-
-	return changed;
 }
 
 static uint64_t
@@ -1915,7 +1920,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
     qpz_version_t *version, dns_vecheader_t *newheader, unsigned int options,
     bool loading, dns_rdataset_t *addedrdataset,
     isc_stdtime_t now ISC_ATTR_UNUSED DNS__DB_FLARG) {
-	qpz_changed_t *changed = NULL;
 	dns_vectop_t *foundtop = NULL;
 	dns_vectop_t *priotop = NULL;
 	dns_vecheader_t *merged = NULL;
@@ -1926,15 +1930,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 	if ((options & DNS_DBADD_MERGE) != 0) {
 		REQUIRE(version != NULL);
 		merge = true;
-	}
-
-	if (!loading) {
-		/*
-		 * We always add a changed record, even if no changes end up
-		 * being made to this node, because it's harmless and
-		 * simplifies the code.
-		 */
-		changed = add_changed(qpdb, node, version DNS__DB_FLARG_PASS);
 	}
 
 	ntypes = 0;
@@ -2095,8 +2090,9 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 					  next_header);
 
 			node->dirty = true;
-			if (changed != NULL) {
-				changed->dirty = true;
+			if (!superseded) {
+				add_changed(qpdb, node, version,
+					    true DNS__DB_FLARG_PASS);
 			}
 			maybe_update_recordsandsize(false, version, header,
 						    nodename->length);
@@ -2149,9 +2145,8 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			ISC_SLIST_PREPEND(foundtop->headers, newheader,
 					  next_header);
 
-			if (changed != NULL) {
-				changed->dirty = true;
-			}
+			add_changed(qpdb, node, version,
+				    true DNS__DB_FLARG_PASS);
 			node->dirty = true;
 		} else {
 			/*
@@ -2187,6 +2182,11 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 				/* There were no priority headers */
 				ISC_SLIST_PREPEND(node->next_type, newtop,
 						  next_type);
+			}
+
+			if (!loading) {
+				add_changed(qpdb, node, version,
+					    false DNS__DB_FLARG_PASS);
 			}
 		}
 	}
@@ -5243,7 +5243,6 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 	dns_vecheader_t *subresult = NULL;
 	isc_region_t region;
 	isc_result_t result;
-	qpz_changed_t *changed = NULL;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 	isc_rwlock_t *nlock;
 
@@ -5275,7 +5274,6 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 	nlock = qpzone_get_lock(node);
 	NODE_WRLOCK(nlock, &nlocktype);
 
-	changed = add_changed(qpdb, node, version DNS__DB_FLARG_PASS);
 	ISC_SLIST_FOREACH(top, node->next_type, next_type) {
 		if (top->typepair == newheader->typepair) {
 			foundtop = top;
@@ -5387,7 +5385,10 @@ qpzone_subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode,
 		ISC_SLIST_PREPEND(foundtop->headers, newheader, next_header);
 
 		node->dirty = true;
-		changed->dirty = true;
+		if (!superseded) {
+			add_changed(qpdb, node, version,
+				    true DNS__DB_FLARG_PASS);
+		}
 		isc_result_t unregister_result;
 
 		LOCK(&qpdb->heap->lock);
