@@ -12,7 +12,6 @@ named.run
 /makejournal
 /random.data
 /resolve
-/legacy.run.sh
 /run.log
 /start.sh
 /stop.sh
