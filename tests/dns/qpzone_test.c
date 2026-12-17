@@ -1038,6 +1038,163 @@ ISC_RUN_TEST_IMPL(superseded_bound) {
 	assert_null(db);
 }
 
+/*
+ * Count the entries on the changed list of a writer version.
+ */
+static size_t
+changed_count(dns_dbversion_t *dbversion) {
+	qpz_version_t *version = (qpz_version_t *)dbversion;
+	qpz_changed_t *changed = NULL;
+	size_t count = 0;
+
+	ISC_LIST_FOREACH(version->changed_list, changed, link) {
+		count++;
+	}
+	return count;
+}
+
+/*
+ * A node can have a change entry that is kept for an old reader when a
+ * writer changes the node again and rolls back.
+ */
+ISC_RUN_TEST_IMPL(changed_list_overlapping_versions) {
+	dns_db_t *db = NULL;
+	dns_dbversion_t *oldversion = NULL;
+	isc_result_t result;
+
+	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
+				    dns_rdataclass_in, 0, NULL, NULL, &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+	}
+	dns_db_currentversion(db, &oldversion);
+	WITH_NEWVERSION(db, version, true) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[1], 16,
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(changed_count(version), 1);
+	}
+	WITH_NEWVERSION(db, version, false) {
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_aaaa, dns_rdataclass_in,
+					  300, aaaa_test_data[0], 16,
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		assert_int_equal(changed_count(version), 1);
+
+		/* Clean the older entry while this writer's entry is live. */
+		dns_db_closeversion(db, &oldversion, false);
+		verify_aaaa_records(db, version, &example_org_name,
+				    &aaaa_test_data[1], 1, 300);
+	}
+
+	/* A later serial must not reveal the rolled-back deletion. */
+	dns_dbversion_t *version = NULL;
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	dns_db_closeversion(db, &version, true);
+	verify_aaaa_records(db, NULL, &example_org_name, aaaa_test_data, 2,
+			    300);
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
+/*
+ * Many changes to an RRset in one version must add its node to the changed
+ * list only once, otherwise rolling back the version is quadratic in the
+ * number of changes.
+ */
+ISC_RUN_TEST_IMPL(changed_list_coalesced) {
+	dns_fixedname_t www_fixed;
+	const dns_name_t *names[2];
+	enum { NRR = 1000 };
+	/* Deleting the last record of an RRset reports that it is now empty. */
+#define del_result(i) ((i) == NRR - 1 ? DNS_R_NXRRSET : ISC_R_SUCCESS)
+	unsigned char (*ips)[16] = isc_mem_cget(mctx, NRR, sizeof(*ips));
+	dns_fixedname_t fixed;
+	dns_db_t *db = NULL;
+	isc_result_t result;
+
+	dns_test_namefromstring("www.example.org.", &www_fixed);
+	names[0] = &example_org_name;
+	names[1] = dns_fixedname_name(&www_fixed);
+
+	for (int i = 0; i < NRR; i++) {
+		ips[i][0] = 0x20;
+		ips[i][1] = 0x01;
+		ips[i][2] = 0x0d;
+		ips[i][3] = 0xb8;
+		ips[i][14] = i >> 8;
+		ips[i][15] = i & 0xff;
+	}
+
+	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
+				    dns_rdataclass_in, 0, NULL, NULL, &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	/* Add the records to two nodes, interleaved. */
+	WITH_NEWVERSION(db, version, true) {
+		for (int i = 0; i < NRR; i++) {
+			for (int n = 0; n < 2; n++) {
+				result = apply_dns_update(
+					db, version, names[n],
+					dns_rdatatype_aaaa, dns_rdataclass_in,
+					300, ips[i], 16, DNS_DIFFOP_ADD);
+				assert_int_equal(result, ISC_R_SUCCESS);
+			}
+		}
+		assert_int_equal(changed_count(version), 2);
+	}
+
+	/* Delete them all and roll back: nothing must change. */
+	WITH_NEWVERSION(db, version, false) {
+		for (int i = 0; i < NRR; i++) {
+			for (int n = 0; n < 2; n++) {
+				result = apply_dns_update(
+					db, version, names[n],
+					dns_rdatatype_aaaa, dns_rdataclass_in,
+					300, ips[i], 16, DNS_DIFFOP_DEL);
+				assert_int_equal(result, del_result(i));
+			}
+		}
+		assert_int_equal(changed_count(version), 2);
+	}
+	for (int n = 0; n < 2; n++) {
+		verify_aaaa_records(db, NULL, names[n], ips, NRR, 300);
+	}
+
+	/* Delete everything at one node and commit. */
+	WITH_NEWVERSION(db, version, true) {
+		for (int i = 0; i < NRR; i++) {
+			result = apply_dns_update(db, version, names[0],
+						  dns_rdatatype_aaaa,
+						  dns_rdataclass_in, 300,
+						  ips[i], 16, DNS_DIFFOP_DEL);
+			assert_int_equal(result, del_result(i));
+		}
+		assert_int_equal(changed_count(version), 1);
+	}
+	dns_rdataset_t rdataset;
+	dns_rdataset_init(&rdataset);
+	result = dns_db_find(db, names[0], NULL, dns_rdatatype_aaaa, 0, 0, NULL,
+			     dns_fixedname_initname(&fixed), &rdataset, NULL);
+	assert_int_equal(result, DNS_R_EMPTYNAME);
+	verify_aaaa_records(db, NULL, names[1], ips, NRR, 300);
+
+	dns_db_detach(&db);
+	assert_null(db);
+	isc_mem_cput(mctx, ips, NRR, sizeof(*ips));
+#undef del_result
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY(ownercase)
 ISC_TEST_ENTRY(setownercase)
@@ -1047,6 +1204,8 @@ ISC_TEST_ENTRY(diffop_addresign)
 ISC_TEST_ENTRY(superseded_in_version)
 ISC_TEST_ENTRY(superseded_iterator)
 ISC_TEST_ENTRY(superseded_bound)
+ISC_TEST_ENTRY(changed_list_overlapping_versions)
+ISC_TEST_ENTRY(changed_list_coalesced)
 ISC_TEST_LIST_END
 
 ISC_TEST_MAIN
