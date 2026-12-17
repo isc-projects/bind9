@@ -2081,6 +2081,7 @@ cleanup:
 		dns_diff_unlink(&temp_diff, tuple);
 		dns_diff_appendminimal(diff, &tuple);
 	}
+	dns_diff_clear(&temp_diff);
 	return result;
 }
 
