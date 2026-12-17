@@ -600,6 +600,18 @@ if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
 n=$((n + 1))
+echo_i "test 'rndc reconfig' with changing the control channel listener ($n)"
+ret=0
+nextpart ns4/named.run >/dev/null
+mv ns4/named.conf ns4/named.conf.save
+sed -e "s/inet 10.53.0.4 port ${EXTRAPORT6}/inet * port ${EXTRAPORT6}/g" <ns4/named.conf.save >ns4/named.conf
+rm -f ns4/named.conf.save
+$RNDC -s 10.53.0.4 -p ${EXTRAPORT6} -c ns4/key6.conf reconfig >rndc.out.test$n 2>&1 || ret=1
+wait_for_log 3 "running" ns4/named.run
+if [ $ret != 0 ]; then echo_i "failed"; fi
+status=$((status + ret))
+
+n=$((n + 1))
 echo_i "test read-only control channel access ($n)"
 ret=0
 $RNDCCMD 10.53.0.5 status >rndc.out.1.test$n 2>&1 || ret=1
