@@ -1039,7 +1039,7 @@ ISC_RUN_TEST_IMPL(superseded_bound) {
 }
 
 /*
- * Count the entries on the changed list of a writer version.
+ * Count the entries on a version's changed list.
  */
 static size_t
 changed_count(dns_dbversion_t *dbversion) {
@@ -1054,12 +1054,15 @@ changed_count(dns_dbversion_t *dbversion) {
 }
 
 /*
- * A node can have a change entry that is kept for an old reader when a
- * writer changes the node again and rolls back.
+ * Add one RRset and replace another at the same name. Only the replacement
+ * needs a change entry while an old reader is open. Release that reader
+ * while the next writer is changing both RRsets, then roll back.
  */
 ISC_RUN_TEST_IMPL(changed_list_overlapping_versions) {
+	static const unsigned char address[] = { 192, 0, 2, 1 };
 	dns_db_t *db = NULL;
-	dns_dbversion_t *oldversion = NULL;
+	dns_dbversion_t *oldversion = NULL, *current = NULL;
+	dns_fixedname_t found;
 	isc_result_t result;
 
 	result = dns__qpzone_create(mctx, &example_org_name, dns_dbtype_zone,
@@ -1076,12 +1079,25 @@ ISC_RUN_TEST_IMPL(changed_list_overlapping_versions) {
 	dns_db_currentversion(db, &oldversion);
 	WITH_NEWVERSION(db, version, true) {
 		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_a, dns_rdataclass_in,
+					  300, address, sizeof(address),
+					  DNS_DIFFOP_ADD);
+		assert_int_equal(result, ISC_R_SUCCESS);
+		result = apply_dns_update(db, version, &example_org_name,
 					  dns_rdatatype_aaaa, dns_rdataclass_in,
 					  300, aaaa_test_data[1], 16,
 					  DNS_DIFFOP_ADD);
 		assert_int_equal(result, ISC_R_SUCCESS);
-		assert_int_equal(changed_count(version), 1);
+		assert_int_equal(changed_count(version), 2);
 	}
+
+	dns_db_currentversion(db, &current);
+	assert_int_equal(changed_count(current), 1);
+	verify_aaaa_records(db, oldversion, &example_org_name, aaaa_test_data,
+			    1, 300);
+	verify_aaaa_records(db, current, &example_org_name, aaaa_test_data, 2,
+			    300);
+
 	WITH_NEWVERSION(db, version, false) {
 		result = apply_dns_update(db, version, &example_org_name,
 					  dns_rdatatype_aaaa, dns_rdataclass_in,
@@ -1092,17 +1108,29 @@ ISC_RUN_TEST_IMPL(changed_list_overlapping_versions) {
 
 		/* Clean the older entry while this writer's entry is live. */
 		dns_db_closeversion(db, &oldversion, false);
+		assert_int_equal(changed_count(current), 0);
+		dns_db_closeversion(db, &current, false);
 		verify_aaaa_records(db, version, &example_org_name,
 				    &aaaa_test_data[1], 1, 300);
+
+		result = apply_dns_update(db, version, &example_org_name,
+					  dns_rdatatype_a, dns_rdataclass_in,
+					  300, address, sizeof(address),
+					  DNS_DIFFOP_DEL);
+		assert_int_equal(result, DNS_R_NXRRSET);
+		assert_int_equal(changed_count(version), 2);
 	}
 
-	/* A later serial must not reveal the rolled-back deletion. */
+	/* A later serial must not reveal either rolled-back deletion. */
 	dns_dbversion_t *version = NULL;
 	result = dns_db_newversion(db, &version);
 	assert_int_equal(result, ISC_R_SUCCESS);
 	dns_db_closeversion(db, &version, true);
 	verify_aaaa_records(db, NULL, &example_org_name, aaaa_test_data, 2,
 			    300);
+	result = find_record(db, "example.org.", dns_rdatatype_a, 0,
+			     dns_fixedname_initname(&found));
+	assert_int_equal(result, ISC_R_SUCCESS);
 	dns_db_detach(&db);
 	assert_null(db);
 }
@@ -1115,6 +1143,7 @@ ISC_RUN_TEST_IMPL(changed_list_overlapping_versions) {
 ISC_RUN_TEST_IMPL(changed_list_coalesced) {
 	dns_fixedname_t www_fixed;
 	const dns_name_t *names[2];
+	dns_dbversion_t *oldversion = NULL, *current = NULL;
 	enum { NRR = 1000 };
 	/* Deleting the last record of an RRset reports that it is now empty. */
 #define del_result(i) ((i) == NRR - 1 ? DNS_R_NXRRSET : ISC_R_SUCCESS)
@@ -1141,6 +1170,7 @@ ISC_RUN_TEST_IMPL(changed_list_coalesced) {
 	assert_int_equal(result, ISC_R_SUCCESS);
 
 	/* Add the records to two nodes, interleaved. */
+	dns_db_currentversion(db, &oldversion);
 	WITH_NEWVERSION(db, version, true) {
 		for (int i = 0; i < NRR; i++) {
 			for (int n = 0; n < 2; n++) {
@@ -1153,6 +1183,12 @@ ISC_RUN_TEST_IMPL(changed_list_coalesced) {
 		}
 		assert_int_equal(changed_count(version), 2);
 	}
+
+	/* Both RRsets are new. No old headers need deferred cleanup. */
+	dns_db_currentversion(db, &current);
+	assert_int_equal(changed_count(current), 0);
+	dns_db_closeversion(db, &current, false);
+	dns_db_closeversion(db, &oldversion, false);
 
 	/* Delete them all and roll back: nothing must change. */
 	WITH_NEWVERSION(db, version, false) {
