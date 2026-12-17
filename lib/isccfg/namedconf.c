@@ -1270,8 +1270,7 @@ static void
 setacls(const cfg_obj_t *config, cfg_obj_t *voptions,
 	const cfg_obj_t *defaultoptions) {
 	const cfg_obj_t *options = NULL;
-	const cfg_obj_t *query = NULL, *cache = NULL, *cacheon = NULL;
-	const cfg_obj_t *recursion = NULL, *recursionon = NULL;
+	const cfg_obj_t *query = NULL, *cache = NULL, *recursion = NULL;
 
 	cfg_map_get(config, CFG_CLAUSE_OPTIONS, &options);
 	INSIST(options != NULL);
@@ -1287,15 +1286,9 @@ setacls(const cfg_obj_t *config, cfg_obj_t *voptions,
 	recursion = aclobj(options, voptions, CFG_CLAUSE_ALLOW_RECURSION);
 	cache = aclobj(options, voptions, CFG_CLAUSE_ALLOW_QUERY_CACHE);
 
-	cacheon = aclobj(options, voptions, CFG_CLAUSE_ALLOW_QUERY_CACHE_ON);
-	recursionon = aclobj(options, voptions, CFG_CLAUSE_ALLOW_RECURSION_ON);
-
 	bool aq = query != NULL && !query->cloned;
 	bool aqc = cache != NULL && !cache->cloned;
 	bool ar = recursion != NULL && !recursion->cloned;
-
-	bool aqco = cacheon != NULL && !cacheon->cloned;
-	bool aro = recursionon != NULL && !recursionon->cloned;
 
 	/*
 	 * "allow-query-cache" inherits from "allow-recursion" if set,
@@ -1322,16 +1315,6 @@ setacls(const cfg_obj_t *config, cfg_obj_t *voptions,
 		}
 	}
 
-	/*
-	 * "allow-query-cache-on" inherits from "allow-recursion-on"
-	 * if set, and vice versa.
-	 */
-	if (!aqco && aro) {
-		cloneto(voptions, recursionon, CFG_CLAUSE_ALLOW_QUERY_CACHE_ON);
-	} else if (!aro && aqco) {
-		cloneto(voptions, cacheon, CFG_CLAUSE_ALLOW_RECURSION_ON);
-	}
-
 	if (options == voptions) {
 		/*
 		 * This is the top-level options clause. This clause gets copies
@@ -1342,10 +1325,6 @@ setacls(const cfg_obj_t *config, cfg_obj_t *voptions,
 			      CFG_CLAUSE_ALLOW_QUERY_CACHE);
 		setdefaultacl(voptions, defaultoptions,
 			      CFG_CLAUSE_ALLOW_RECURSION);
-		setdefaultacl(voptions, defaultoptions,
-			      CFG_CLAUSE_ALLOW_QUERY_CACHE_ON);
-		setdefaultacl(voptions, defaultoptions,
-			      CFG_CLAUSE_ALLOW_RECURSION_ON);
 	}
 }
 
@@ -2382,12 +2361,8 @@ static cfg_clausedef_t view_clauses[] = {
 	{ CFG_CLAUSE_ALLOW_NEW_ZONES, &cfg_type_boolean, 0, NULL },
 	{ CFG_CLAUSE_ALLOW_PROXY, &cfg_type_bracketed_aml,
 	  CFG_CLAUSEFLAG_EXPERIMENTAL, NULL },
-	{ CFG_CLAUSE_ALLOW_PROXY_ON, &cfg_type_bracketed_aml,
-	  CFG_CLAUSEFLAG_EXPERIMENTAL, NULL },
 	{ CFG_CLAUSE_ALLOW_QUERY_CACHE, &cfg_type_bracketed_aml, 0, NULL },
-	{ CFG_CLAUSE_ALLOW_QUERY_CACHE_ON, &cfg_type_bracketed_aml, 0, NULL },
 	{ CFG_CLAUSE_ALLOW_RECURSION, &cfg_type_bracketed_aml, 0, NULL },
-	{ CFG_CLAUSE_ALLOW_RECURSION_ON, &cfg_type_bracketed_aml, 0, NULL },
 	{ CFG_CLAUSE_ALLOW_V6_SYNTHESIS, NULL, CFG_CLAUSEFLAG_ANCIENT, NULL },
 	{ CFG_CLAUSE_ATTACH_CACHE, &cfg_type_astring, 0, NULL },
 	{ CFG_CLAUSE_AUTH_NXDOMAIN, &cfg_type_boolean, 0, NULL },
@@ -2639,10 +2614,6 @@ static cfg_clausedef_t zone_clauses[] = {
 	{ CFG_CLAUSE_ALLOW_NOTIFY, &cfg_type_bracketed_aml,
 	  CFG_ZONE_SECONDARY | CFG_ZONE_MIRROR, NULL },
 	{ CFG_CLAUSE_ALLOW_QUERY, &cfg_type_bracketed_aml,
-	  CFG_ZONE_PRIMARY | CFG_ZONE_SECONDARY | CFG_ZONE_MIRROR |
-		  CFG_ZONE_STUB | CFG_ZONE_REDIRECT | CFG_ZONE_STATICSTUB,
-	  NULL },
-	{ CFG_CLAUSE_ALLOW_QUERY_ON, &cfg_type_bracketed_aml,
 	  CFG_ZONE_PRIMARY | CFG_ZONE_SECONDARY | CFG_ZONE_MIRROR |
 		  CFG_ZONE_STUB | CFG_ZONE_REDIRECT | CFG_ZONE_STATICSTUB,
 	  NULL },

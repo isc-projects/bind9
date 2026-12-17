@@ -275,20 +275,11 @@ destroy(dns_view_t *view) {
 	if (view->cacheacl != NULL) {
 		dns_acl_detach(&view->cacheacl);
 	}
-	if (view->cacheonacl != NULL) {
-		dns_acl_detach(&view->cacheonacl);
-	}
 	if (view->queryacl != NULL) {
 		dns_acl_detach(&view->queryacl);
 	}
-	if (view->queryonacl != NULL) {
-		dns_acl_detach(&view->queryonacl);
-	}
 	if (view->recursionacl != NULL) {
 		dns_acl_detach(&view->recursionacl);
-	}
-	if (view->recursiononacl != NULL) {
-		dns_acl_detach(&view->recursiononacl);
 	}
 	if (view->transferacl != NULL) {
 		dns_acl_detach(&view->transferacl);
@@ -310,9 +301,6 @@ destroy(dns_view_t *view) {
 	}
 	if (view->proxyacl != NULL) {
 		dns_acl_detach(&view->proxyacl);
-	}
-	if (view->proxyonacl != NULL) {
-		dns_acl_detach(&view->proxyonacl);
 	}
 	if (view->answeracl_exclude != NULL) {
 		dns_nametree_detach(&view->answeracl_exclude);

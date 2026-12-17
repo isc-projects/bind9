@@ -69,13 +69,9 @@ options {
 	allow-new-zones <boolean>;
 	allow-notify { <address_match_element>; ... };
 	allow-proxy { <address_match_element>; ... }; // experimental
-	allow-proxy-on { <address_match_element>; ... }; // experimental
 	allow-query { <address_match_element>; ... };
 	allow-query-cache { <address_match_element>; ... };
-	allow-query-cache-on { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
 	allow-recursion { <address_match_element>; ... };
-	allow-recursion-on { <address_match_element>; ... };
 	allow-transfer [ port <integer> ] [ transport <string> ] { <address_match_element>; ... };
 	allow-update { <address_match_element>; ... };
 	allow-update-forwarding { <address_match_element>; ... };
@@ -375,7 +371,6 @@ statistics-channels {
 template <string> {
 	allow-notify { <address_match_element>; ... };
 	allow-query { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
 	allow-transfer [ port <integer> ] [ transport <string> ] { <address_match_element>; ... };
 	allow-update { <address_match_element>; ... };
 	allow-update-forwarding { <address_match_element>; ... };
@@ -487,13 +482,9 @@ view <string> [ <class> ] {
 	allow-new-zones <boolean>;
 	allow-notify { <address_match_element>; ... };
 	allow-proxy { <address_match_element>; ... }; // experimental
-	allow-proxy-on { <address_match_element>; ... }; // experimental
 	allow-query { <address_match_element>; ... };
 	allow-query-cache { <address_match_element>; ... };
-	allow-query-cache-on { <address_match_element>; ... };
-	allow-query-on { <address_match_element>; ... };
 	allow-recursion { <address_match_element>; ... };
-	allow-recursion-on { <address_match_element>; ... };
 	allow-transfer [ port <integer> ] [ transport <string> ] { <address_match_element>; ... };
 	allow-update { <address_match_element>; ... };
 	allow-update-forwarding { <address_match_element>; ... };

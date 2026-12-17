@@ -275,12 +275,11 @@ the element was negated.
 When used as an access control list, a non-negated match allows access
 and a negated match denies access. If there is no match, access is
 denied. The clauses :any:`allow-notify`, :any:`allow-recursion`,
-:any:`allow-recursion-on`, :any:`allow-query`, :any:`allow-query-on`,
-:any:`allow-query-cache`, :any:`allow-query-cache-on`, :any:`allow-transfer`,
-:any:`allow-update`, :any:`allow-update-forwarding`, and :any:`blackhole`
-all use address match lists. Similarly, the
-:any:`listen-on` option causes the server to refuse queries on any of
-the machine's addresses which do not match the list.
+:any:`allow-query`, :any:`allow-query-cache`, :any:`allow-transfer`,
+:any:`allow-update`, :any:`allow-update-forwarding`, and :any:`blackhole` all
+use address match lists. Similarly, the :any:`listen-on` option causes the
+server to refuse queries on any of the machine's addresses which do not match
+the list.
 
 Order of insertion is significant. If more than one element in an ACL is
 found to match a given IP address or prefix, preference is given to
@@ -2913,23 +2912,6 @@ for details on how to specify IP address lists.
    that work with peer addresses use the ones extracted from PROXYv2
    headers.
 
-   See also: :namedconf:ref:`allow-proxy-on`.
-
-.. namedconf:statement:: allow-proxy-on
-   :tags: server
-   :short: Defines an :any:`address_match_list` for the interface addresses allowed to accept PROXYv2 headers. The option is mostly intended for multi-homed configurations.
-
-   The default :any:`address_match_list` is `any`, which means that
-   accepting PROXYv2 is allowed on any interface.
-
-   The option is useful in cases when a user needs to have precise control
-   over which interfaces allow PROXYv2, as it is the only option
-   that matches against real interface addresses when PROXYv2 headers
-   are used. Most options that work with interface addresses
-   use the ones extracted from PROXYv2 headers.
-
-   It may be desirable to first set :namedconf:ref:`allow-proxy`.
-
 .. namedconf:statement:: allow-query
    :tags: query
    :short: Specifies which hosts (an IP address list) are allowed to send queries to this resolver.
@@ -2937,25 +2919,6 @@ for details on how to specify IP address lists.
    :any:`allow-query` may also be specified in the :any:`zone` statement, in
    which case it overrides the ``options allow-query`` statement. If not
    specified, the default is to allow queries from all hosts.
-
-   .. note:: :any:`allow-query-cache` is used to specify access to the cache.
-
-.. namedconf:statement:: allow-query-on
-   :tags: query
-   :short: Specifies which local addresses (an IP address list) are allowed to send queries to this resolver. This option is used in multi-homed configurations.
-
-   This makes it possible, for instance, to allow queries on
-   internal-facing interfaces but disallow them on external-facing ones,
-   without necessarily knowing the internal network's addresses.
-
-   Note that :any:`allow-query-on` is only checked for queries that are
-   permitted by :any:`allow-query`. A query must be allowed by both ACLs,
-   or it is refused.
-
-   :any:`allow-query-on` may also be specified in the :any:`zone` statement,
-   in which case it overrides the ``options allow-query-on`` statement.
-
-   If not specified, the default is to allow queries on all addresses.
 
    .. note:: :any:`allow-query-cache` is used to specify access to the cache.
 
@@ -2982,18 +2945,6 @@ for details on how to specify IP address lists.
       ``allow-query-cache {localnets; localhost;};``. Local cache access is permitted
       to :term:`address_match_list` localnets and localhost IP addresses only.
 
-.. namedconf:statement:: allow-query-cache-on
-   :tags: query
-   :short: Specifies which hosts (from an IP address list) can access this server's cache. It is used on servers with multiple interfaces.
-
-   This specifies which local addresses can send answers from the cache. If
-   :any:`allow-query-cache-on` is not set, then :any:`allow-recursion-on` is
-   used if set. Otherwise, the default is to allow cache responses to be
-   sent from any address. Note: both :any:`allow-query-cache` and
-   :any:`allow-query-cache-on` must be satisfied before a cache response
-   can be sent; a client that is blocked by one cannot be allowed by the
-   other.
-
 .. namedconf:statement:: allow-recursion
    :tags: query
    :short: Defines an :any:`address_match_list` of clients that are allowed to perform recursive queries.
@@ -3002,19 +2953,6 @@ for details on how to specify IP address lists.
    this server. BIND checks to see if the following parameters are set, in
    order: :any:`allow-query-cache` and :any:`allow-query`. If neither of those parameters
    is set, the default (localnets; localhost;) is used.
-
-.. namedconf:statement:: allow-recursion-on
-   :tags: query, server
-   :short: Specifies which local addresses can accept recursive queries.
-
-   This specifies which local addresses can accept recursive queries. If
-   :any:`allow-recursion-on` is not set, then :any:`allow-query-cache-on` is
-   used if set; otherwise, the default is to allow recursive queries on
-   all addresses. Any client permitted to send recursive queries can
-   send them to any address on which :iscman:`named` is listening. Note: both
-   :any:`allow-recursion` and :any:`allow-recursion-on` must be satisfied
-   before recursion is allowed; a client that is blocked by one cannot
-   be allowed by the other.
 
 .. namedconf:statement:: allow-update
    :tags: transfer
@@ -3242,10 +3180,9 @@ queries may be specified using the :any:`listen-on` and :any:`listen-on-v6` opti
    By default, no client is allowed to send queries that contain
    PROXYv2 protocol headers, even when support for the protocol is
    enabled in a :any:`listen-on` statement. Users who are interested in
-   enabling the PROXYv2 protocol support may also want to
-   look at the :namedconf:ref:`allow-proxy` and
-   :namedconf:ref:`allow-proxy-on` options, to adjust the corresponding
-   ACLs.
+   enabling the PROXYv2 protocol support may also want to look at the
+   :namedconf:ref:`allow-proxy` options to adjust the corresponding
+   ACL.
 
    If a TLS configuration is specified, :iscman:`named` will listen for DNS-over-TLS
    (DoT) connections, using the key and certificate specified in the
@@ -7227,9 +7164,6 @@ Zone Options
 
 :any:`allow-query`
    See the description of :any:`allow-query` in :ref:`access_control`.
-
-:any:`allow-query-on`
-   See the description of :any:`allow-query-on` in :ref:`access_control`.
 
 :any:`allow-transfer`
    See the description of :any:`allow-transfer` in :ref:`access_control`.

@@ -617,24 +617,9 @@ grep '^a.normal.example' dig.out.ns2.$n >/dev/null && ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 57 - zones over views, zones disallow, query refused (allow-query-on)
-n=$((n + 1))
+# Test 57 - allow-recursion default
 cp ns2/named57.conf ns2/named.conf
 rndc_reload ns2 10.53.0.2
-
-echo_i "test $n: zones over views, allow-query-on"
-ret=0
-$DIG $DIGOPTS @10.53.0.2 -b 10.53.0.2 a.normal.example a >dig.out.ns2.1.$n || ret=1
-grep 'status: NOERROR' dig.out.ns2.1.$n >/dev/null || ret=1
-grep '^a.normal.example' dig.out.ns2.1.$n >/dev/null || ret=1
-$DIG $DIGOPTS @10.53.0.2 -b 10.53.0.2 a.aclnotallow.example a >dig.out.ns2.2.$n || ret=1
-grep 'status: REFUSED' dig.out.ns2.2.$n >/dev/null || ret=1
-grep 'EDE: 18 (Prohibited)' dig.out.ns2.2.$n >/dev/null || ret=1
-grep '^a.aclnotallow.example' dig.out.ns2.2.$n >/dev/null && ret=1
-if [ $ret != 0 ]; then echo_i "failed"; fi
-status=$((status + ret))
-
-# Test 58 - allow-recursion default
 n=$((n + 1))
 echo_i "test $n: default allow-recursion configuration"
 ret=0
@@ -648,7 +633,7 @@ nextpart ns3/named.run | grep 'allow-recursion did not match' >/dev/null || ret=
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 59 - allow-query-cache default
+# Test 58 - allow-query-cache default
 n=$((n + 1))
 echo_i "test $n: default allow-query-cache configuration"
 ret=0
@@ -661,80 +646,7 @@ nextpart ns3/named.run | grep 'allow-recursion did not match' >/dev/null || ret=
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 60 - block recursion-on, allow query-cache-on
-n=$((n + 1))
-cp ns3/named2.conf ns3/named.conf
-rndc_reload ns3 10.53.0.3
-
-echo_i "test $n: block recursion-on, allow query-cache-on"
-ret=0
-# this should query the cache, and an answer should already be there
-$DIG -p ${PORT} @10.53.0.3 a.normal.example a >dig.out.ns3.1.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.1.$n >/dev/null || ret=1
-grep 'ANSWER: 1,' dig.out.ns3.1.$n >/dev/null || ret=1
-# this should require recursion and therefore can't get an answer
-$DIG -p ${PORT} @10.53.0.3 b.normal.example a >dig.out.ns3.2.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.2.$n >/dev/null || ret=1
-grep 'ANSWER: 0' dig.out.ns3.2.$n >/dev/null || ret=1
-nextpart ns3/named.run | grep 'allow-recursion-on did not match' >/dev/null || ret=1
-if [ $ret != 0 ]; then echo_i "failed"; fi
-status=$((status + ret))
-
-# Test 61 - inheritance of allow-query-cache-on from allow-recursion-on
-n=$((n + 1))
-cp ns3/named3.conf ns3/named.conf
-rndc_reload ns3 10.53.0.3
-
-echo_i "test $n: inheritance of allow-query-cache-on"
-ret=0
-# this should query the cache, an answer should already be there
-$DIG -p ${PORT} @10.53.0.3 a.normal.example a >dig.out.ns3.1.$n || ret=1
-grep 'ANSWER: 1,' dig.out.ns3.1.$n >/dev/null || ret=1
-# this should be refused due to allow-recursion-on/allow-query-cache-on
-$DIG -p ${PORT} @10.53.1.2 a.normal.example a >dig.out.ns3.2.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.2.$n >/dev/null || ret=1
-grep 'status: REFUSED' dig.out.ns3.2.$n >/dev/null || ret=1
-grep 'EDE: 18 (Prohibited)' dig.out.ns3.2.$n >/dev/null || ret=1
-# this should require recursion and should be allowed
-$DIG -p ${PORT} @10.53.0.3 c.normal.example a >dig.out.ns3.3.$n || ret=1
-grep 'ANSWER: 1,' dig.out.ns3.3.$n >/dev/null || ret=1
-# this should require recursion and be refused
-$DIG -p ${PORT} @10.53.1.2 d.normal.example a >dig.out.ns3.4.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.4.$n >/dev/null || ret=1
-grep 'status: REFUSED' dig.out.ns3.4.$n >/dev/null || ret=1
-grep 'EDE: 18 (Prohibited)' dig.out.ns3.4.$n >/dev/null || ret=1
-nextpart ns3/named.run | grep 'allow-recursion-on did not match' >/dev/null || ret=1
-if [ $ret != 0 ]; then echo_i "failed"; fi
-status=$((status + ret))
-
-# Test 62 - inheritance of allow-recursion-on from allow-query-cache-on
-n=$((n + 1))
-cp ns3/named4.conf ns3/named.conf
-rndc_reload ns3 10.53.0.3
-
-echo_i "test $n: inheritance of allow-recursion-on"
-ret=0
-# this should query the cache, an answer should already be there
-$DIG -p ${PORT} @10.53.0.3 a.normal.example a >dig.out.ns3.1.$n || ret=1
-grep 'ANSWER: 1,' dig.out.ns3.1.$n >/dev/null || ret=1
-# this should be refused due to allow-recursion-on/allow-query-cache-on
-$DIG -p ${PORT} @10.53.1.2 a.normal.example a >dig.out.ns3.2.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.2.$n >/dev/null || ret=1
-grep 'status: REFUSED' dig.out.ns3.2.$n >/dev/null || ret=1
-grep 'EDE: 18 (Prohibited)' dig.out.ns3.2.$n >/dev/null || ret=1
-# this should require recursion and should be allowed
-$DIG -p ${PORT} @10.53.0.3 e.normal.example a >dig.out.ns3.3.$n || ret=1
-grep 'ANSWER: 1,' dig.out.ns3.3.$n >/dev/null || ret=1
-# this should require recursion and be refused
-$DIG -p ${PORT} @10.53.1.2 f.normal.example a >dig.out.ns3.4.$n || ret=1
-grep 'recursion requested but not available' dig.out.ns3.4.$n >/dev/null || ret=1
-grep 'status: REFUSED' dig.out.ns3.4.$n >/dev/null || ret=1
-grep 'EDE: 18 (Prohibited)' dig.out.ns3.4.$n >/dev/null || ret=1
-nextpart ns3/named.run | grep 'allow-recursion-on did not match' >/dev/null || ret=1
-if [ $ret != 0 ]; then echo_i "failed"; fi
-status=$((status + ret))
-
-# Test 63 - allow-query-cache inheritance from allow-recursion
+# Test 59 - allow-query-cache inheritance from allow-recursion
 n=$((n + 1))
 cp ns3/named5.conf ns3/named.conf
 rndc_reload ns3 10.53.0.3
@@ -753,7 +665,7 @@ grep 'EDE: 20' dig.out.ns3.2.$n >/dev/null && ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 64 - allow-query-cache no inheritance from allow-recursion as it is
+# Test 60 - allow-query-cache no inheritance from allow-recursion as it is
 # defined in the options
 n=$((n + 1))
 cp ns3/named6.conf ns3/named.conf
@@ -769,7 +681,7 @@ grep 'EDE: 20' dig.out.ns3.1.$n >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 65 - allow-query-cache inherits from allow-recursion before allow-query
+# Test 61 - allow-query-cache inherits from allow-recursion before allow-query
 n=$((n + 1))
 cp ns3/named7.conf ns3/named.conf
 rndc_reload ns3 10.53.0.3
@@ -784,7 +696,7 @@ grep 'EDE: 20' dig.out.ns3.1.$n >/dev/null || ret=1
 if [ $ret != 0 ]; then echo_i "failed"; fi
 status=$((status + ret))
 
-# Test 66 - allow-recursion inheritance from allow-query
+# Test 62 - allow-recursion inheritance from allow-query
 n=$((n + 1))
 cp ns3/named8.conf ns3/named.conf
 rndc_reload ns3 10.53.0.3

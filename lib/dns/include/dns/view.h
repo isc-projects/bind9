@@ -133,11 +133,8 @@ struct dns_view {
 	bool		      root_key_sentinel;
 	dns_transfer_format_t transfer_format;
 	dns_acl_t	     *cacheacl;
-	dns_acl_t	     *cacheonacl;
 	dns_acl_t	     *queryacl;
-	dns_acl_t	     *queryonacl;
 	dns_acl_t	     *recursionacl;
-	dns_acl_t	     *recursiononacl;
 	dns_acl_t	     *notifyacl;
 	dns_acl_t	     *transferacl;
 	dns_acl_t	     *updateacl;
@@ -145,7 +142,6 @@ struct dns_view {
 	dns_acl_t	     *denyansweracl;
 	dns_acl_t	     *nocasecompress;
 	dns_acl_t	     *proxyacl;
-	dns_acl_t	     *proxyonacl;
 	bool		      msgcompression;
 	dns_nametree_t	     *answeracl_exclude;
 	dns_nametree_t	     *denyanswernames;

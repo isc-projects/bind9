@@ -314,8 +314,7 @@ inc_stats(ns_client_t *client, dns_zone_t *zone, isc_statscounter_t counter) {
  */
 static isc_result_t
 checkqueryacl(ns_client_t *client, dns_name_t *zonename, dns_acl_t *queryacl,
-	      dns_acl_t *queryonacl, dns_acl_t *updateacl,
-	      dns_ssutable_t *ssutable) {
+	      dns_acl_t *updateacl, dns_ssutable_t *ssutable) {
 	isc_result_t result;
 	char namebuf[DNS_NAME_FORMATSIZE];
 	char classbuf[DNS_RDATACLASS_FORMATSIZE];
@@ -335,17 +334,6 @@ checkqueryacl(ns_client_t *client, dns_name_t *zonename, dns_acl_t *queryacl,
 		ns_client_log(client, NS_LOGCATEGORY_UPDATE_SECURITY,
 			      NS_LOGMODULE_UPDATE, level,
 			      "update '%s/%s' denied due to allow-query",
-			      namebuf, classbuf);
-		dns_ede_add(&client->edectx, DNS_EDE_PROHIBITED, NULL);
-		return result;
-	}
-
-	result = ns_client_checkaclsilent(client, &client->inner.destaddr,
-					  queryonacl, true);
-	if (result != ISC_R_SUCCESS) {
-		ns_client_log(client, NS_LOGCATEGORY_UPDATE_SECURITY,
-			      NS_LOGMODULE_UPDATE, level,
-			      "update '%s/%s' denied due to allow-query-on",
 			      namebuf, classbuf);
 		dns_ede_add(&client->edectx, DNS_EDE_PROHIBITED, NULL);
 		return result;
@@ -1611,7 +1599,6 @@ send_update(ns_client_t *client, dns_zone_t *zone) {
 	 */
 	CHECK(checkqueryacl(client, dns_zone_getorigin(zone),
 			    dns_zone_getqueryacl(zone),
-			    dns_zone_getqueryonacl(zone),
 			    dns_zone_getupdateacl(zone), ssutable));
 
 	/*

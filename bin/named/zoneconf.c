@@ -59,7 +59,6 @@
 typedef enum {
 	allow_notify,
 	allow_query,
-	allow_query_on,
 	allow_transfer,
 	allow_update,
 	allow_update_forwarding
@@ -99,12 +98,6 @@ configure_zone_acl(const cfg_obj_t *zconfig, const cfg_obj_t *vconfig,
 			aclp = &view->queryacl;
 		}
 		aclname = CFG_CLAUSE_ALLOW_QUERY;
-		break;
-	case allow_query_on:
-		if (view != NULL) {
-			aclp = &view->queryonacl;
-		}
-		aclname = CFG_CLAUSE_ALLOW_QUERY_ON;
 		break;
 	case allow_transfer:
 		if (view != NULL) {
@@ -1211,10 +1204,6 @@ named_zone_configure(const cfg_obj_t *config, const cfg_obj_t *vconfig,
 	CHECK(configure_zone_acl(zconfig, vconfig, config, allow_query, aclctx,
 				 zone, dns_zone_setqueryacl,
 				 dns_zone_clearqueryacl));
-
-	CHECK(configure_zone_acl(zconfig, vconfig, config, allow_query_on,
-				 aclctx, zone, dns_zone_setqueryonacl,
-				 dns_zone_clearqueryonacl));
 
 	obj = NULL;
 	result = named_config_get(maps, CFG_CLAUSE_ZONE_STATISTICS, &obj);

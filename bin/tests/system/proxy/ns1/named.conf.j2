@@ -29,7 +29,6 @@ options {
 	listen-on-v6 port @HTTPPORT@ proxy plain tls none http default { @ns.ip6@; };
 
 	allow-proxy { 10.53.0.10; fd92:7065:b8e:ffff::10; };
-	allow-proxy-on { @ns.ip@; @ns.ip6@; };
 
 	recursion no;
 	notify explicit;
@@ -49,7 +48,6 @@ zone "example1" {
 	type primary;
 	file "example.db";
 	allow-query { 1.2.3.4; fd0f:99d3:98a7::1234; };
-	allow-query-on { 4.3.2.1; fd0f:99d3:98a7::4321; }; # note, we are *not* listening on the interface
 };
 
 zone "example2" {
@@ -57,7 +55,6 @@ zone "example2" {
 	file "example.db";
 	# allow the real addresses only so that we can test LOCAL requests
 	allow-query { 10.53.0.10; fd92:7065:b8e:ffff::10; };
-	allow-query-on { @ns.ip@; @ns.ip6@; };
 };
 
 # Let's define some zones that will help us verify that ports

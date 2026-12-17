@@ -115,11 +115,8 @@ options {\n\
 	allow-new-zones no;\n\
 	allow-notify {none;};\n\
 	allow-proxy {none;};\n\
-	allow-proxy-on {any;};\n\
 	allow-query-cache { localnets; localhost; };\n\
-	allow-query-cache-on { any; };\n\
 	allow-recursion { localnets; localhost; };\n\
-	allow-recursion-on { any; };\n\
 	allow-update-forwarding {none;};\n\
 	auth-nxdomain false;\n\
 	check-dup-records warn;\n\
@@ -190,7 +187,6 @@ options {\n\
 \n\
 	/* zone */\n\
 	allow-query {any;};\n\
-	allow-query-on {any;};\n\
 	allow-transfer {none;};\n\
 #	also-notify <none>\n\
 	check-integrity yes;\n\

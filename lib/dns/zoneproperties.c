@@ -1012,21 +1012,6 @@ dns_zone_setqueryacl(dns_zone_t *zone, dns_acl_t *acl) {
 }
 
 void
-dns_zone_setqueryonacl(dns_zone_t *zone, dns_acl_t *acl) {
-	REQUIRE(DNS_ZONE_VALID(zone));
-
-	dns_zone_clearqueryonacl(zone);
-
-	LOCK_ZONE(zone);
-	dns_acl_attach(acl, &zone->queryon_acl);
-
-	if (dns__zone_inline_secure(zone)) {
-		dns_acl_attach(acl, &zone->raw->queryon_acl);
-	}
-	UNLOCK_ZONE(zone);
-}
-
-void
 dns_zone_setupdateacl(dns_zone_t *zone, dns_acl_t *acl) {
 	REQUIRE(DNS_ZONE_VALID(zone));
 
@@ -1076,13 +1061,6 @@ dns_zone_getqueryacl(dns_zone_t *zone) {
 	REQUIRE(DNS_ZONE_VALID(zone));
 
 	return zone->query_acl;
-}
-
-dns_acl_t *
-dns_zone_getqueryonacl(dns_zone_t *zone) {
-	REQUIRE(DNS_ZONE_VALID(zone));
-
-	return zone->queryon_acl;
 }
 
 dns_acl_t *
@@ -1167,20 +1145,6 @@ dns_zone_clearqueryacl(dns_zone_t *zone) {
 	}
 	if (dns__zone_inline_secure(zone) && zone->raw->query_acl != NULL) {
 		dns_acl_detach(&zone->raw->query_acl);
-	}
-	UNLOCK_ZONE(zone);
-}
-
-void
-dns_zone_clearqueryonacl(dns_zone_t *zone) {
-	REQUIRE(DNS_ZONE_VALID(zone));
-
-	LOCK_ZONE(zone);
-	if (zone->queryon_acl != NULL) {
-		dns_acl_detach(&zone->queryon_acl);
-	}
-	if (dns__zone_inline_secure(zone) && zone->raw->queryon_acl != NULL) {
-		dns_acl_detach(&zone->raw->queryon_acl);
 	}
 	UNLOCK_ZONE(zone);
 }
