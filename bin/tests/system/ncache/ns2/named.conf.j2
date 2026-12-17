@@ -3,6 +3,7 @@
 options {
 	{% include_indented "_common/options.conf.j2" %}
 	dnssec-validation yes;
+	prefetch 10 16;
 };
 
 {% include "_common/controls.conf.j2" %}
