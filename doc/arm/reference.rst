@@ -2914,7 +2914,7 @@ for details on how to specify IP address lists.
    See also: :namedconf:ref:`allow-proxy-on`.
 
 .. namedconf:statement:: allow-proxy-on
-   :tags: server
+   :tags: server, deprecated
    :short: Defines an :any:`address_match_list` for the interface addresses allowed to accept PROXYv2 headers. The option is mostly intended for multi-homed configurations.
 
    The default :any:`address_match_list` is `any`, which means that
@@ -2939,7 +2939,7 @@ for details on how to specify IP address lists.
    .. note:: :any:`allow-query-cache` is used to specify access to the cache.
 
 .. namedconf:statement:: allow-query-on
-   :tags: query
+   :tags: query, deprecated
    :short: Specifies which local addresses (an IP address list) are allowed to send queries to this resolver. This option is used in multi-homed configurations.
 
    This makes it possible, for instance, to allow queries on
@@ -2981,7 +2981,7 @@ for details on how to specify IP address lists.
       to :term:`address_match_list` localnets and localhost IP addresses only.
 
 .. namedconf:statement:: allow-query-cache-on
-   :tags: query
+   :tags: query, deprecated
    :short: Specifies which hosts (from an IP address list) can access this server's cache. It is used on servers with multiple interfaces.
 
    This specifies which local addresses can send answers from the cache. If
@@ -3002,7 +3002,7 @@ for details on how to specify IP address lists.
    is set, the default (localnets; localhost;) is used.
 
 .. namedconf:statement:: allow-recursion-on
-   :tags: query, server
+   :tags: query, server, deprecated
    :short: Specifies which local addresses can accept recursive queries.
 
    This specifies which local addresses can accept recursive queries. If
