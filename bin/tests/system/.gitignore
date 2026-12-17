@@ -12,9 +12,6 @@ named.run
 /legacy.run.sh
 /makejournal
 /random.data
-/*.log
-/*.trs
-/*.xml
 /resolve
 /legacy.run.sh
 /run.log
