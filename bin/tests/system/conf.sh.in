@@ -103,32 +103,3 @@ fi
 
 # Load common values
 . $TOP_SRCDIR/bin/tests/system/conf.sh.common
-
-#
-# Construct the lists of tests to run
-#
-SEQUENTIAL_UNIX=""
-SEQUENTIALDIRS="$SEQUENTIAL_COMMON $SEQUENTIAL_UNIX"
-
-PARALLEL_UNIX="@DNSTAP@
-chain
-checkds
-cookie
-dlzexternal
-dnssec
-dyndb
-enginepkcs11
-filter-aaaa
-kasp
-keyfromlabel
-keymgr2kasp
-legacy
-logfileconfig
-nzd2nzf
-pipelined
-qmin
-shutdown
-tcp"
-PARALLELDIRS="$PARALLEL_COMMON $PARALLEL_UNIX"
-
-SUBDIRS="$SEQUENTIALDIRS $PARALLELDIRS"
