@@ -740,7 +740,14 @@ class AsyncDnsServer(_AsyncServer):
     def _prepare_response_wire(
         self, qctx: QueryContext, response: dns.message.Message | bytes | None
     ) -> bytes | None:
-        payload: bytes
+        payload = self._render_payload(response)
+        if payload is None:
+            return None
+        return self._prepend_length_unless_udp(qctx.protocol, payload)
+
+    def _render_payload(
+        self, response: dns.message.Message | bytes | None
+    ) -> bytes | None:
         match response:
             case dns.message.Message(wire=bytes() as cached) if (
                 response.tsig is not None
@@ -748,18 +755,17 @@ class AsyncDnsServer(_AsyncServer):
                 # A TSIG-signed response is sent from its already-rendered wire
                 # verbatim: re-rendering would generate a different signature and
                 # break multi-message TSIG chaining (see xfer/ans5).
-                payload = cached
+                return cached
             case dns.message.Message():
                 # Otherwise the message object is the source of truth: render it
                 # now so any change made after an earlier to_wire() render (a size
                 # measurement, a relayed-then-edited response, a late AA or RCODE
                 # change) reaches the wire.
-                payload = response.to_wire(max_size=65535)
+                return response.to_wire(max_size=65535)
             case bytes():
-                payload = response
+                return response
             case _:
                 return None
-        return self._prepend_length_unless_udp(qctx.protocol, payload)
 
     def _prepend_length_unless_udp(
         self, protocol: DnsProtocol, payload: bytes
