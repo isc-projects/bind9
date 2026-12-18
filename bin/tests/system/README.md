@@ -516,6 +516,20 @@ own: a command may install, uninstall or replace response handlers and returns
 the text of the TXT answer; see `bailiwick/bailiwick_ans.py` for a practical
 example.
 
+To act on a TCP connection before any query is read from it, install a
+connection handler with `install_connection_handler()`.  A server can have
+only one, and it cannot be applied selectively: with no query read yet, there
+is nothing to match, so it runs for every TCP connection the server accepts.
+`IgnoreAllConnections` accepts connections but never reads from them, and
+`ConnectionReset` closes them without reading the query, so that the client
+gets an RST segment.
+
+Over TCP, the server prepends the 2-byte length prefix to every response,
+raw bytes included.  To control the framing yourself, for example to send
+several DNS messages in one write or bytes without a valid prefix, pass
+`prepend_length=False` to `BytesResponseSend`: the bytes are then written
+exactly as given (not over UDP).
+
 If multiple `ansN` instances used in a given system test need to share common
 logic, extract that logic into a `<test-name>_ans.py` module in the system test
 directory.  See the `srtt` system test for a practical example.
