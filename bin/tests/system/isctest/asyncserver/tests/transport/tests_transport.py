@@ -19,7 +19,7 @@ import dns.message
 import dns.query
 import pytest
 
-from isctest.template import ANS1, ANS2, Nameserver
+from isctest.template import ANS1, ANS2, ANS3, Nameserver
 
 import isctest
 
@@ -112,3 +112,9 @@ def test_ignored_tcp_connection_survives_garbage_collection():
     responses, closed = tcp_exchange(ANS2, query())
     assert not responses
     assert not closed
+
+
+def test_preframed_bytes_are_sent_without_a_length_prefix():
+    msg = query()
+    responses, _ = tcp_exchange(ANS3, msg)
+    assert [res.id for res in responses] == [msg.id, msg.id]
