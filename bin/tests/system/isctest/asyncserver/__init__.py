@@ -740,11 +740,6 @@ class AsyncDnsServer(_AsyncServer):
     def _prepare_response_wire(
         self, qctx: QueryContext, response: dns.message.Message | bytes | None
     ) -> bytes | None:
-        def prepend_length_unless_udp(payload: bytes) -> bytes:
-            if qctx.protocol == DnsProtocol.UDP:
-                return payload
-            return len(payload).to_bytes(2, byteorder="big") + payload
-
         payload: bytes
         match response:
             case dns.message.Message(wire=bytes() as cached) if (
@@ -764,7 +759,14 @@ class AsyncDnsServer(_AsyncServer):
                 payload = response
             case _:
                 return None
-        return prepend_length_unless_udp(payload)
+        return self._prepend_length_unless_udp(qctx.protocol, payload)
+
+    def _prepend_length_unless_udp(
+        self, protocol: DnsProtocol, payload: bytes
+    ) -> bytes:
+        if protocol == DnsProtocol.UDP:
+            return payload
+        return len(payload).to_bytes(2, byteorder="big") + payload
 
     async def _handle_query(
         self, wire: bytes, socket: Peer, peer: Peer, protocol: DnsProtocol
