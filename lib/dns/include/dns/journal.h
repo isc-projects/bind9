@@ -159,6 +159,37 @@ dns_journal_commit(dns_journal_t *j);
  */
 
 isc_result_t
+dns_journal_commit_nosync(dns_journal_t *j);
+/*%<
+ * Like dns_journal_commit(), but without making the transaction durable:
+ * the transaction header is written and the in-core end pointer and
+ * index are advanced, but no fsync() is issued and the on-disk file
+ * header is not updated.  The transaction becomes durable and visible
+ * to readers only after a subsequent dns_journal_sync() (or
+ * dns_journal_commit() of a later transaction).
+ *
+ * This lets several transactions be written back to back and then
+ * synced once, paying the fsync() cost per batch instead of per
+ * transaction.  Destroying the journal without syncing is safe: the
+ * unsynced transactions are not referenced by the on-disk header and
+ * are overwritten by the next transaction written.
+ *
+ * Requires:
+ * \li     As for dns_journal_commit().
+ */
+
+isc_result_t
+dns_journal_sync(dns_journal_t *j);
+/*%<
+ * Make every transaction committed with dns_journal_commit_nosync()
+ * durable: fsync() the transaction data, write the file header and
+ * index, and fsync() again.  Does nothing if there is nothing to sync.
+ *
+ * Requires:
+ * \li     'j' is open for writing and no transaction is in progress.
+ */
+
+isc_result_t
 dns_journal_write_transaction(dns_journal_t *j, dns_diff_t *diff);
 /*%
  * Write a complete transaction at once to a journal file,

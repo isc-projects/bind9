@@ -302,6 +302,9 @@ struct dns_journal {
 				      *   mode is allowed */
 	bool recovered;		     /*%< A recoverable error was found
 				      *   while reading the journal */
+	bool dirty;		     /*%< Transactions committed with
+				      *   dns_journal_commit_nosync() are
+				      *   waiting for dns_journal_sync() */
 	char *filename;		     /*%< Journal file name */
 	FILE *fp;		     /*%< File handle */
 	off_t offset;		     /*%< Current file offset */
@@ -1234,10 +1237,37 @@ cleanup:
 	return result;
 }
 
-isc_result_t
-dns_journal_commit(dns_journal_t *j) {
+/*
+ * Write the in-core file header and index to disk and make everything
+ * durable.  The data fsync() must precede the header write: the header
+ * points at the end of the last transaction, so it must never become
+ * durable before the data it references.
+ */
+static isc_result_t
+journal_sync(dns_journal_t *j) {
 	isc_result_t result;
 	journal_rawheader_t rawheader;
+
+	CHECK(journal_fsync(j));
+
+	journal_header_encode(&j->header, &rawheader);
+	CHECK(journal_seek(j, 0));
+	CHECK(journal_write(j, &rawheader, sizeof(rawheader)));
+
+	CHECK(index_to_disk(j));
+
+	CHECK(journal_fsync(j));
+
+	j->dirty = false;
+	result = ISC_R_SUCCESS;
+
+cleanup:
+	return result;
+}
+
+static isc_result_t
+journal_commit(dns_journal_t *j, bool sync) {
+	isc_result_t result;
 	uint64_t total;
 
 	REQUIRE(DNS_JOURNAL_VALID(j));
@@ -1248,11 +1278,10 @@ dns_journal_commit(dns_journal_t *j) {
 	 * Just write out a updated header.
 	 */
 	if (j->state == JOURNAL_STATE_INLINE) {
-		CHECK(journal_fsync(j));
-		journal_header_encode(&j->header, &rawheader);
-		CHECK(journal_seek(j, 0));
-		CHECK(journal_write(j, &rawheader, sizeof(rawheader)));
-		CHECK(journal_fsync(j));
+		j->dirty = true;
+		if (sync) {
+			CHECK(journal_sync(j));
+		}
 		j->state = JOURNAL_STATE_WRITE;
 		return ISC_R_SUCCESS;
 	}
@@ -1322,18 +1351,16 @@ dns_journal_commit(dns_journal_t *j) {
 #endif /* ifdef notyet */
 
 	/*
-	 * Commit the transaction data to stable storage.
+	 * Fill in the transaction header that was reserved by
+	 * dns_journal_begin_transaction().  It lives in the data region
+	 * and is covered by the data fsync() in journal_sync(), so it may
+	 * be written before that fsync().
 	 */
-	CHECK(journal_fsync(j));
-
-	if (j->state == JOURNAL_STATE_TRANSACTION) {
+	{
 		off_t offset;
 		offset = (j->x.pos[1].offset - j->x.pos[0].offset) -
 			 (j->header_ver1 ? sizeof(journal_rawxhdr_ver1_t)
 					 : sizeof(journal_rawxhdr_t));
-		/*
-		 * Update the transaction header.
-		 */
 		CHECK(journal_seek(j, j->x.pos[0].offset));
 		CHECK(journal_write_xhdr(j, offset, j->x.n_rr,
 					 j->x.pos[0].serial,
@@ -1341,41 +1368,50 @@ dns_journal_commit(dns_journal_t *j) {
 	}
 
 	/*
-	 * Update the journal header.
+	 * Update the in-core journal header and index.  They reach the
+	 * disk in journal_sync(), after the transaction data is durable.
 	 */
 	if (JOURNAL_EMPTY(&j->header)) {
 		j->header.begin = j->x.pos[0];
 	}
 	j->header.end = j->x.pos[1];
-	journal_header_encode(&j->header, &rawheader);
-	CHECK(journal_seek(j, 0));
-	CHECK(journal_write(j, &rawheader, sizeof(rawheader)));
-
-	/*
-	 * Update the index.
-	 */
 	index_add(j, &j->x.pos[0]);
-
-	/*
-	 * Convert the index into on-disk format and write
-	 * it to disk.
-	 */
-	CHECK(index_to_disk(j));
-
-	/*
-	 * Commit the header to stable storage.
-	 */
-	CHECK(journal_fsync(j));
+	j->dirty = true;
 
 	/*
 	 * We no longer have a transaction open.
 	 */
 	j->state = JOURNAL_STATE_WRITE;
 
+	if (sync) {
+		CHECK(journal_sync(j));
+	}
+
 	result = ISC_R_SUCCESS;
 
 cleanup:
 	return result;
+}
+
+isc_result_t
+dns_journal_commit(dns_journal_t *j) {
+	return journal_commit(j, true);
+}
+
+isc_result_t
+dns_journal_commit_nosync(dns_journal_t *j) {
+	return journal_commit(j, false);
+}
+
+isc_result_t
+dns_journal_sync(dns_journal_t *j) {
+	REQUIRE(DNS_JOURNAL_VALID(j));
+	REQUIRE(j->state == JOURNAL_STATE_WRITE);
+
+	if (!j->dirty) {
+		return ISC_R_SUCCESS;
+	}
+	return journal_sync(j);
 }
 
 isc_result_t
