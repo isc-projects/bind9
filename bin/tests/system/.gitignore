@@ -11,11 +11,7 @@ named.run
 /feature-test
 /makejournal
 /random.data
-/*.log
-/*.trs
-/*.xml
 /resolve
-/legacy.run.sh
 /run.log
 /start.sh
 /stop.sh
@@ -28,4 +24,3 @@ named.run
 # pytest runner, which contain a hyphen in their file names.
 /*-*
 !/*-*.c
-!/custom-test-driver
