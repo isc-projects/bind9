@@ -9,14 +9,9 @@ named.lock
 named.pid
 named.run
 /feature-test
-/legacy.run.sh
 /makejournal
 /random.data
-/*.log
-/*.trs
-/*.xml
 /resolve
-/legacy.run.sh
 /run.log
 /start.sh
 /stop.sh
