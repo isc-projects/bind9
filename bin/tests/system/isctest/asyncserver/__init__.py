@@ -245,6 +245,13 @@ class _ConnectionTeardownRequested(Exception):
     pass
 
 
+class _PreframedBytes(bytes):
+    """
+    Raw response bytes from a handler that takes care of message framing
+    itself, sent over TCP as they are, without the 2-byte length prefix.
+    """
+
+
 class ConnectionHandler(abc.ABC):
     """
     Base class for TCP connection handlers.
@@ -743,7 +750,7 @@ class AsyncDnsServer(_AsyncServer):
         payload = self._render_payload(response)
         if payload is None:
             return None
-        return self._prepend_length_unless_udp(qctx.protocol, payload)
+        return self._frame_payload(qctx.protocol, payload)
 
     def _render_payload(
         self, response: dns.message.Message | bytes | None
@@ -763,16 +770,25 @@ class AsyncDnsServer(_AsyncServer):
                 # change) reaches the wire.
                 return response.to_wire(max_size=65535)
             case bytes():
+                # Returned as is, so that _PreframedBytes keeps its type.
                 return response
             case _:
                 return None
 
-    def _prepend_length_unless_udp(
-        self, protocol: DnsProtocol, payload: bytes
-    ) -> bytes:
-        if protocol == DnsProtocol.UDP:
-            return payload
-        return len(payload).to_bytes(2, byteorder="big") + payload
+    def _frame_payload(self, protocol: DnsProtocol, payload: bytes) -> bytes:
+        match protocol, payload:
+            case DnsProtocol.UDP, _PreframedBytes():
+                raise RuntimeError("prepend_length=False is invalid over UDP")
+            case DnsProtocol.UDP, _:
+                return payload
+            case _, _PreframedBytes():
+                # Used by handlers that take care of message framing
+                # themselves, to send garbage over TCP without the 2-byte
+                # length prefix, or to put several DNS messages in one write
+                # rather than in one write per message.
+                return payload
+            case _:
+                return len(payload).to_bytes(2, byteorder="big") + payload
 
     async def _handle_query(
         self, wire: bytes, socket: Peer, peer: Peer, protocol: DnsProtocol
