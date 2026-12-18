@@ -245,6 +245,13 @@ class _ConnectionTeardownRequested(Exception):
     pass
 
 
+class _PreframedBytes(bytes):
+    """
+    Raw response bytes from a handler that takes care of message framing
+    itself, sent over TCP as they are, without the 2-byte length prefix.
+    """
+
+
 class ConnectionHandler(abc.ABC):
     """
     Base class for TCP connection handlers.
@@ -740,12 +747,14 @@ class AsyncDnsServer(_AsyncServer):
     def _prepare_response_wire(
         self, qctx: QueryContext, response: dns.message.Message | bytes | None
     ) -> bytes | None:
-        def prepend_length_unless_udp(payload: bytes) -> bytes:
-            if qctx.protocol == DnsProtocol.UDP:
-                return payload
-            return len(payload).to_bytes(2, byteorder="big") + payload
+        payload = self._render_payload(response)
+        if payload is None:
+            return None
+        return self._frame_payload(qctx.protocol, payload)
 
-        payload: bytes
+    def _render_payload(
+        self, response: dns.message.Message | bytes | None
+    ) -> bytes | None:
         match response:
             case dns.message.Message(wire=bytes() as cached) if (
                 response.tsig is not None
@@ -753,18 +762,33 @@ class AsyncDnsServer(_AsyncServer):
                 # A TSIG-signed response is sent from its already-rendered wire
                 # verbatim: re-rendering would generate a different signature and
                 # break multi-message TSIG chaining (see xfer/ans5).
-                payload = cached
+                return cached
             case dns.message.Message():
                 # Otherwise the message object is the source of truth: render it
                 # now so any change made after an earlier to_wire() render (a size
                 # measurement, a relayed-then-edited response, a late AA or RCODE
                 # change) reaches the wire.
-                payload = response.to_wire(max_size=65535)
+                return response.to_wire(max_size=65535)
             case bytes():
-                payload = response
+                # Returned as is, so that _PreframedBytes keeps its type.
+                return response
             case _:
                 return None
-        return prepend_length_unless_udp(payload)
+
+    def _frame_payload(self, protocol: DnsProtocol, payload: bytes) -> bytes:
+        match protocol, payload:
+            case DnsProtocol.UDP, _PreframedBytes():
+                raise RuntimeError("prepend_length=False is invalid over UDP")
+            case DnsProtocol.UDP, _:
+                return payload
+            case _, _PreframedBytes():
+                # Used by handlers that take care of message framing
+                # themselves, to send garbage over TCP without the 2-byte
+                # length prefix, or to put several DNS messages in one write
+                # rather than in one write per message.
+                return payload
+            case _:
+                return len(payload).to_bytes(2, byteorder="big") + payload
 
     async def _handle_query(
         self, wire: bytes, socket: Peer, peer: Peer, protocol: DnsProtocol

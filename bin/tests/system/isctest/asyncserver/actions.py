@@ -17,7 +17,12 @@ import logging
 import dns.flags
 import dns.message
 
-from . import ResponseAction, _ConnectionTeardownRequested, _is_asyncserver_response
+from . import (
+    ResponseAction,
+    _ConnectionTeardownRequested,
+    _is_asyncserver_response,
+    _PreframedBytes,
+)
 
 
 @dataclass
@@ -91,10 +96,17 @@ class BytesResponseSend(ResponseAction):
     Action which yields a raw response that is a sequence of bytes.
 
     The response may be sent with a delay if requested.
+
+    Over TCP, the server prepends the 2-byte length prefix to the bytes,
+    unless `prepend_length` is False: then the bytes are written as they
+    are, in one write, and the handler is responsible for all framing.
+    Setting it to False for a response to a UDP query is a programmer
+    error, and the server raises.
     """
 
     response: bytes
     delay: float = 0.0
+    prepend_length: bool = True
 
     async def perform(self) -> dns.message.Message | bytes | None:
         """
@@ -104,7 +116,7 @@ class BytesResponseSend(ResponseAction):
         if self.delay > 0:
             logging.info("Delaying raw response by %d ms", self.delay * 1000)
             await asyncio.sleep(self.delay)
-        return self.response
+        return self.response if self.prepend_length else _PreframedBytes(self.response)
 
 
 @dataclass
