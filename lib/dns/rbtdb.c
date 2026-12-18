@@ -752,11 +752,17 @@ dns__rbtdb_attachversion(dns_db_t *db, dns_dbversion_t *source,
 	*targetp = rbtversion;
 }
 
-static rbtdb_changed_t *
-add_changed(dns_slabheader_t *header,
-	    dns_rbtdb_version_t *version DNS__DB_FLARG) {
+/*
+ * Add a record for 'node' to the changed list of the writer 'version'.  A
+ * version adds one when it puts its first header into an RRset, and not when
+ * it replaces a header of its own, so the list grows with the number of
+ * RRsets the version changes and not with the number of changes.  'dirty'
+ * means that the new header shadows an older one that needs cleaning later.
+ */
+static void
+add_changed(dns_rbtdb_t *rbtdb, dns_rbtnode_t *node,
+	    dns_rbtdb_version_t *version, bool dirty DNS__DB_FLARG) {
 	rbtdb_changed_t *changed = NULL;
-	dns_rbtdb_t *rbtdb = (dns_rbtdb_t *)header->db;
 
 	/*
 	 * Caller must be holding the node lock if its reference must be
@@ -770,7 +776,6 @@ add_changed(dns_slabheader_t *header,
 	REQUIRE(version->writer);
 
 	if (changed != NULL) {
-		dns_rbtnode_t *node = (dns_rbtnode_t *)header->node;
 		uint_fast32_t refs = isc_refcount_increment(&node->references);
 #if DNS_DB_NODETRACE
 		fprintf(stderr,
@@ -780,15 +785,13 @@ add_changed(dns_slabheader_t *header,
 		UNUSED(refs);
 #endif
 		changed->node = node;
-		changed->dirty = false;
+		changed->dirty = dirty;
 		ISC_LIST_INITANDAPPEND(version->changed_list, changed, link);
 	} else {
 		version->commit_ok = false;
 	}
 
 	RWUNLOCK(&rbtdb->lock, isc_rwlocktype_write);
-
-	return changed;
 }
 
 static void
@@ -2577,7 +2580,6 @@ dns__rbtdb_add(dns_rbtdb_t *rbtdb, dns_rbtnode_t *rbtnode,
 	       dns_slabheader_t *newheader, unsigned int options, bool loading,
 	       dns_rdataset_t *addedrdataset, isc_stdtime_t now,
 	       isc_rwlocktype_t nlocktype DNS__DB_FLARG) {
-	rbtdb_changed_t *changed = NULL;
 	dns_slabheader_t *topheader = NULL, *topheader_prev = NULL;
 	dns_slabheader_t *header = NULL, *sigheader = NULL;
 	dns_slabheader_t *prioheader = NULL, *expireheader = NULL;
@@ -2604,19 +2606,6 @@ dns__rbtdb_add(dns_rbtdb_t *rbtdb, dns_rbtnode_t *rbtnode,
 		trust = dns_trust_ultimate;
 	} else {
 		trust = newheader->trust;
-	}
-
-	if (rbtversion != NULL && !loading) {
-		/*
-		 * We always add a changed record, even if no changes end up
-		 * being made to this node, because it's harmless and
-		 * simplifies the code.
-		 */
-		changed = add_changed(newheader, rbtversion DNS__DB_FLARG_PASS);
-		if (changed == NULL) {
-			dns_slabheader_destroy(&newheader);
-			return ISC_R_NOMEMORY;
-		}
 	}
 
 	newheader_nx = NONEXISTENT(newheader) ? true : false;
@@ -3077,8 +3066,9 @@ find_header:
 			newheader->down = topheader;
 			topheader->next = newheader;
 			rbtnode->dirty = 1;
-			if (changed != NULL) {
-				changed->dirty = true;
+			if (rbtversion != NULL && !superseded) {
+				add_changed(rbtdb, rbtnode, rbtversion,
+					    true DNS__DB_FLARG_PASS);
 			}
 			if (rbtversion == NULL) {
 				dns__rbtdb_mark_ancient(header);
@@ -3148,8 +3138,9 @@ find_header:
 			newheader->down = topheader;
 			topheader->next = newheader;
 			rbtnode->dirty = 1;
-			if (changed != NULL) {
-				changed->dirty = true;
+			if (rbtversion != NULL) {
+				add_changed(rbtdb, rbtnode, rbtversion,
+					    true DNS__DB_FLARG_PASS);
 			}
 		} else {
 			/*
@@ -3174,6 +3165,11 @@ find_header:
 				/* There were no priority headers */
 				newheader->next = rbtnode->data;
 				rbtnode->data = newheader;
+			}
+
+			if (rbtversion != NULL && !loading) {
+				add_changed(rbtdb, rbtnode, rbtversion,
+					    false DNS__DB_FLARG_PASS);
 			}
 
 			if (IS_CACHE(rbtdb) && overmaxtype(rbtdb, ntypes)) {
@@ -3542,7 +3538,6 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 	unsigned char *subresult = NULL;
 	isc_region_t region;
 	isc_result_t result;
-	rbtdb_changed_t *changed = NULL;
 	bool superseded = false;
 	isc_rwlocktype_t tlocktype = isc_rwlocktype_none;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
@@ -3595,14 +3590,6 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 	}
 
 	NODE_WRLOCK(&rbtdb->node_locks[rbtnode->locknum].lock, &nlocktype);
-
-	changed = add_changed(newheader, rbtversion DNS__DB_FLARG_PASS);
-	if (changed == NULL) {
-		dns_slabheader_destroy(&newheader);
-		NODE_UNLOCK(&rbtdb->node_locks[rbtnode->locknum].lock,
-			    &nlocktype);
-		return ISC_R_NOMEMORY;
-	}
 
 	for (topheader = rbtnode->data; topheader != NULL;
 	     topheader = topheader->next)
@@ -3707,7 +3694,10 @@ dns__rbtdb_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 		newheader->down = topheader;
 		topheader->next = newheader;
 		rbtnode->dirty = 1;
-		changed->dirty = true;
+		if (!superseded) {
+			add_changed(rbtdb, rbtnode, rbtversion,
+				    true DNS__DB_FLARG_PASS);
+		}
 		dns__zonerbt_resigndelete(rbtdb, superseded ? NULL : rbtversion,
 					  header DNS__DB_FLARG_PASS);
 	} else {

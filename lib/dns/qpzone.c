@@ -1748,23 +1748,26 @@ cname_and_other(qpznode_t *node, uint32_t serial) {
 	return false;
 }
 
-static qpz_changed_t *
-add_changed(dns_slabheader_t *header, qpz_version_t *version DNS__DB_FLARG) {
-	qpz_changed_t *changed = NULL;
-	qpzonedb_t *qpdb = (qpzonedb_t *)header->db;
-	qpznode_t *node = (qpznode_t *)header->node;
-
-	changed = isc_mem_get(qpdb->common.mctx, sizeof(*changed));
+/*
+ * Add a record for 'node' to the changed list of the writer 'version'.  A
+ * version adds one when it puts its first header into an RRset, and not when
+ * it replaces a header of its own, so the list grows with the number of
+ * RRsets the version changes and not with the number of changes.  'dirty'
+ * means that the new header shadows an older one that needs cleaning later.
+ */
+static void
+add_changed(qpzonedb_t *qpdb, qpznode_t *node, qpz_version_t *version,
+	    bool dirty DNS__DB_FLARG) {
+	qpz_changed_t *changed = isc_mem_get(qpdb->common.mctx,
+					     sizeof(*changed));
 
 	RWLOCK(&qpdb->lock, isc_rwlocktype_write);
 	REQUIRE(version->writer);
 
-	*changed = (qpz_changed_t){ .node = node };
+	*changed = (qpz_changed_t){ .node = node, .dirty = dirty };
 	ISC_LIST_INITANDAPPEND(version->changed_list, changed, link);
 	qpznode_acquire(qpdb, node DNS__DB_FLARG_PASS);
 	RWUNLOCK(&qpdb->lock, isc_rwlocktype_write);
-
-	return changed;
 }
 
 static uint64_t
@@ -1801,7 +1804,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
     qpz_version_t *version, dns_slabheader_t *newheader, unsigned int options,
     bool loading, dns_rdataset_t *addedrdataset,
     isc_stdtime_t now DNS__DB_FLARG) {
-	qpz_changed_t *changed = NULL;
 	dns_slabheader_t *topheader = NULL, *topheader_prev = NULL;
 	dns_slabheader_t *prioheader = NULL;
 	dns_slabheader_t *header = NULL;
@@ -1813,15 +1815,6 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 	if ((options & DNS_DBADD_MERGE) != 0) {
 		REQUIRE(version != NULL);
 		merge = true;
-	}
-
-	if (!loading) {
-		/*
-		 * We always add a changed record, even if no changes end up
-		 * being made to this node, because it's harmless and
-		 * simplifies the code.
-		 */
-		changed = add_changed(newheader, version DNS__DB_FLARG_PASS);
 	}
 
 	ntypes = 0;
@@ -1956,8 +1949,9 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			newheader->down = topheader;
 			topheader->next = newheader;
 			node->dirty = true;
-			if (changed != NULL) {
-				changed->dirty = true;
+			if (!superseded) {
+				add_changed(qpdb, node, version,
+					    true DNS__DB_FLARG_PASS);
 			}
 			maybe_update_recordsandsize(false, version, header,
 						    nodename->length);
@@ -2002,9 +1996,8 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 			newheader->next = topheader->next;
 			newheader->down = topheader;
 			topheader->next = newheader;
-			if (changed != NULL) {
-				changed->dirty = true;
-			}
+			add_changed(qpdb, node, version,
+				    true DNS__DB_FLARG_PASS);
 			node->dirty = true;
 		} else {
 			/*
@@ -2032,6 +2025,11 @@ add(qpzonedb_t *qpdb, qpznode_t *node, const dns_name_t *nodename,
 				/* There were no priority headers */
 				newheader->next = node->data;
 				node->data = newheader;
+			}
+
+			if (!loading) {
+				add_changed(qpdb, node, version,
+					    false DNS__DB_FLARG_PASS);
 			}
 		}
 	}
@@ -5030,7 +5028,6 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 	unsigned char *subresult = NULL;
 	isc_region_t region;
 	isc_result_t result;
-	qpz_changed_t *changed = NULL;
 	bool superseded = false;
 	isc_rwlocktype_t nlocktype = isc_rwlocktype_none;
 	isc_rwlock_t *nlock;
@@ -5080,7 +5077,6 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 	nlock = &qpdb->buckets[node->locknum].lock;
 	NODE_WRLOCK(nlock, &nlocktype);
 
-	changed = add_changed(newheader, version DNS__DB_FLARG_PASS);
 	for (topheader = node->data; topheader != NULL;
 	     topheader = topheader->next)
 	{
@@ -5183,7 +5179,10 @@ subtractrdataset(dns_db_t *db, dns_dbnode_t *dbnode, dns_dbversion_t *dbversion,
 		newheader->down = topheader;
 		topheader->next = newheader;
 		node->dirty = true;
-		changed->dirty = true;
+		if (!superseded) {
+			add_changed(qpdb, node, version,
+				    true DNS__DB_FLARG_PASS);
+		}
 		resigndelete(qpdb, superseded ? NULL : version,
 			     header DNS__DB_FLARG_PASS);
 	} else {
