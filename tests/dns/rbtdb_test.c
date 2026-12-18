@@ -16,6 +16,7 @@
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -906,6 +907,188 @@ ISC_RUN_TEST_IMPL(zone_superseded_in_use) {
 	assert_null(db);
 }
 
+/*
+ * Count the entries on a version's changed list.
+ */
+static size_t
+zone_countchanged(dns_dbversion_t *dbversion) {
+	dns_rbtdb_version_t *version = dbversion;
+	rbtdb_changed_t *changed = NULL;
+	size_t count = 0;
+
+	ISC_LIST_FOREACH(version->changed_list, changed, link) {
+		count++;
+	}
+
+	return count;
+}
+
+/*
+ * Add one RRset and replace another at the same name.  Only the replacement
+ * needs a change entry while an old reader is open.  Release that reader
+ * while the next writer is changing both RRsets, then roll back.
+ */
+ISC_RUN_TEST_IMPL(zone_changed_list_overlapping_versions) {
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbversion_t *version = NULL, *oldversion = NULL, *current = NULL;
+	dns_fixedname_t forigin, ffound;
+	const char *owner = "www.example.org.";
+
+	dns_test_namefromstring("example.org.", &forigin);
+
+	result = dns_db_create(mctx, "rbt", dns_fixedname_name(&forigin),
+			       dns_dbtype_zone, dns_rdataclass_in, 0, NULL,
+			       &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_non_null(db);
+
+	zone_addrecord(db, owner, dns_rdatatype_aaaa, "2001:db8::1");
+	dns_db_currentversion(db, &oldversion);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_aaaa,
+			     "2001:db8::2", DNS_DIFFOP_ADD);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countchanged(version), 2);
+	dns_db_closeversion(db, &version, true);
+
+	dns_db_currentversion(db, &current);
+	assert_int_equal(zone_countchanged(current), 1);
+	assert_int_equal(
+		zone_countrecords(db, oldversion, owner, dns_rdatatype_aaaa),
+		1);
+	assert_int_equal(
+		zone_countrecords(db, current, owner, dns_rdatatype_aaaa), 2);
+
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	result = zone_update(db, version, owner, dns_rdatatype_aaaa,
+			     "2001:db8::1", DNS_DIFFOP_DEL);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_int_equal(zone_countchanged(version), 1);
+
+	/* Clean the older entry while this writer's entry is live. */
+	dns_db_closeversion(db, &oldversion, false);
+	assert_int_equal(zone_countchanged(current), 0);
+	dns_db_closeversion(db, &current, false);
+	assert_int_equal(
+		zone_countrecords(db, version, owner, dns_rdatatype_aaaa), 1);
+
+	result = zone_update(db, version, owner, dns_rdatatype_a, "10.0.0.1",
+			     DNS_DIFFOP_DEL);
+	assert_int_equal(result, DNS_R_NXRRSET);
+	assert_int_equal(zone_countchanged(version), 2);
+	dns_db_closeversion(db, &version, false);
+
+	/* A later serial must not reveal either rolled-back deletion. */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	dns_db_closeversion(db, &version, true);
+	assert_int_equal(zone_countrecords(db, NULL, owner, dns_rdatatype_aaaa),
+			 2);
+	result = zone_findrecord(db, owner, dns_rdatatype_a, 0,
+				 dns_fixedname_initname(&ffound));
+	assert_int_equal(result, ISC_R_SUCCESS);
+
+	dns_db_detach(&db);
+	assert_null(db);
+}
+
+/*
+ * Many changes to an RRset in one version must add its node to the changed
+ * list only once, otherwise rolling back the version is quadratic in the
+ * number of changes.
+ */
+ISC_RUN_TEST_IMPL(zone_changed_list_coalesced) {
+	enum { NRR = 1000 };
+	/* Deleting the last record of an RRset reports that it is now empty. */
+#define del_result(i) ((i) == NRR - 1 ? DNS_R_NXRRSET : ISC_R_SUCCESS)
+	isc_result_t result;
+	dns_db_t *db = NULL;
+	dns_dbversion_t *version = NULL, *oldversion = NULL, *current = NULL;
+	dns_fixedname_t forigin, ffound;
+	const char *owners[2] = { "example.org.", "www.example.org." };
+	char address[sizeof("2001:db8::ffff")];
+
+	dns_test_namefromstring("example.org.", &forigin);
+
+	result = dns_db_create(mctx, "rbt", dns_fixedname_name(&forigin),
+			       dns_dbtype_zone, dns_rdataclass_in, 0, NULL,
+			       &db);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	assert_non_null(db);
+
+	/* Add the records to two nodes, interleaved. */
+	dns_db_currentversion(db, &oldversion);
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	for (int i = 0; i < NRR; i++) {
+		snprintf(address, sizeof(address), "2001:db8::%x", i + 1);
+		for (int n = 0; n < 2; n++) {
+			result = zone_update(db, version, owners[n],
+					     dns_rdatatype_aaaa, address,
+					     DNS_DIFFOP_ADD);
+			assert_int_equal(result, ISC_R_SUCCESS);
+		}
+	}
+	assert_int_equal(zone_countchanged(version), 2);
+	dns_db_closeversion(db, &version, true);
+
+	/* Both RRsets are new.  No old headers need deferred cleanup. */
+	dns_db_currentversion(db, &current);
+	assert_int_equal(zone_countchanged(current), 0);
+	dns_db_closeversion(db, &current, false);
+	dns_db_closeversion(db, &oldversion, false);
+
+	/* Delete them all and roll back: nothing must change. */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	for (int i = 0; i < NRR; i++) {
+		snprintf(address, sizeof(address), "2001:db8::%x", i + 1);
+		for (int n = 0; n < 2; n++) {
+			result = zone_update(db, version, owners[n],
+					     dns_rdatatype_aaaa, address,
+					     DNS_DIFFOP_DEL);
+			assert_int_equal(result, del_result(i));
+		}
+	}
+	assert_int_equal(zone_countchanged(version), 2);
+	dns_db_closeversion(db, &version, false);
+	for (int n = 0; n < 2; n++) {
+		assert_int_equal(zone_countrecords(db, NULL, owners[n],
+						   dns_rdatatype_aaaa),
+				 NRR);
+	}
+
+	/* Delete everything at one node and commit. */
+	result = dns_db_newversion(db, &version);
+	assert_int_equal(result, ISC_R_SUCCESS);
+	for (int i = 0; i < NRR; i++) {
+		snprintf(address, sizeof(address), "2001:db8::%x", i + 1);
+		result = zone_update(db, version, owners[0], dns_rdatatype_aaaa,
+				     address, DNS_DIFFOP_DEL);
+		assert_int_equal(result, del_result(i));
+	}
+	assert_int_equal(zone_countchanged(version), 1);
+	dns_db_closeversion(db, &version, true);
+
+	result = zone_findrecord(db, owners[0], dns_rdatatype_aaaa, 0,
+				 dns_fixedname_initname(&ffound));
+	assert_int_equal(result, DNS_R_EMPTYNAME);
+	assert_int_equal(
+		zone_countrecords(db, NULL, owners[1], dns_rdatatype_aaaa),
+		NRR);
+
+	dns_db_detach(&db);
+	assert_null(db);
+#undef del_result
+}
+
 ISC_TEST_LIST_START
 ISC_TEST_ENTRY_CUSTOM(ncache_add_over_ancient_secure, setup_managers,
 		      teardown_managers)
@@ -914,6 +1097,8 @@ ISC_TEST_ENTRY_CUSTOM(proof_rdataset_survives_expiration_cleanup,
 ISC_TEST_ENTRY(zone_nodes_outside_zone)
 ISC_TEST_ENTRY(zone_superseded_in_version)
 ISC_TEST_ENTRY(zone_superseded_in_use)
+ISC_TEST_ENTRY(zone_changed_list_overlapping_versions)
+ISC_TEST_ENTRY(zone_changed_list_coalesced)
 ISC_TEST_LIST_END
 
 ISC_TEST_MAIN
