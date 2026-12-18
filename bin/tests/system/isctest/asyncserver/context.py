@@ -186,5 +186,8 @@ class QueryContext:
             )
 
         return NonExistenceProver.for_query(
-            self.zone, self.current_qname, self.qclass, self.response
+            zone=self.zone,
+            qname=self.current_qname,
+            qclass=self.qclass,
+            response=self.response,
         )
