@@ -59,6 +59,7 @@ class NonExistenceProver(abc.ABC):
     @classmethod
     def for_query(
         cls,
+        *,
         zone: dns.zone.Zone,
         qname: dns.name.Name,
         qclass: dns.rdataclass.RdataClass,
