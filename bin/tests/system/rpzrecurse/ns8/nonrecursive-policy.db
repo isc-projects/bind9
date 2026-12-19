@@ -1,6 +1,3 @@
-; Copyright (C) Internet Systems Consortium, Inc. ("ISC")
-; SPDX-License-Identifier: MPL-2.0
-
 $TTL 300
 @ IN SOA localhost. hostmaster.localhost. 1 300 300 300 300
   IN NS localhost.

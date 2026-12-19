@@ -169,7 +169,7 @@ for db in zones/bad*.db; do
       ;;
     zones/bad-deleg-apex.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?
-      grep "bad-deleg-apex.db:15: DELEG record at top of zone (example)" test.out.$n >/dev/null || ret=1
+      grep "bad-deleg-apex.db:4: DELEG record at top of zone (example)" test.out.$n >/dev/null || ret=1
       ;;
     zones/bad-deleg-into-zone.db)
       $CHECKZONE -i local example $db >test.out.$n 2>&1 || v=$?

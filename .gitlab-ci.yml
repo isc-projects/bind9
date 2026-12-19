@@ -813,6 +813,7 @@ reuse:
     entrypoint: [""]
   script:
     - reuse lint
+    - reuse lint --json | python3 util/check_reuse_headers.py
 
 shfmt:
   <<: *quick_checks_job
