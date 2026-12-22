@@ -20,7 +20,6 @@ from typing import Optional, Set, Tuple
 
 import pytest
 
-import dns.dnssec
 import dns.message
 import dns.name
 import dns.query
@@ -32,6 +31,7 @@ import dns.rdtypes.ANY.NSEC3
 import dns.rrset
 
 from isctest.hypothesis.strategies import dns_names, sampled_from
+from isctest.zone import Nsec3Params
 import isctest
 
 from hypothesis import assume, given
@@ -390,13 +390,10 @@ class NSEC3Checker:
         return False
 
     def hash_name(self, name: dns.name.Name) -> dns.name.Name:
-        nhash = dns.dnssec.nsec3_hash(
-            name,
-            salt=self.params.salt,
-            iterations=self.params.iterations,
-            algorithm=self.params.algorithm,
+        nsec3 = Nsec3Params(
+            salt=(self.params.salt or b"").hex(), iterations=self.params.iterations
         )
-        return dns.name.from_text(nhash, SUFFIX)
+        return nsec3.owner(name, origin=SUFFIX)
 
     def prove_name_does_not_exist(self, name: dns.name.Name) -> dns.rrset.RRset:
         """

@@ -17,6 +17,7 @@ import datetime
 import enum
 
 import dns.dnssec
+import dns.edns
 import dns.flags
 import dns.message
 import dns.name
@@ -107,6 +108,16 @@ class QueryContext:
         else:
             self._initialized_response = copy.deepcopy(self.response)
 
+    def add_edns_options(self, *options: dns.edns.Option) -> None:
+        """
+        Add EDNS options to the response, keeping the rest of its OPT record.
+        """
+        opt = self.response.opt
+        assert opt, "add_edns_options() needs a response with EDNS"
+        rdata = opt[0].replace(options=(*self.response.options, *options))
+        opt.clear()
+        opt.add(rdata)
+
     def get_rrsig(
         self, rrset: dns.rrset.RRset, /, node: dns.node.Node | None = None
     ) -> dns.rrset.RRset | None:
@@ -139,6 +150,7 @@ class QueryContext:
         signed: dns.rrset.RRset,
         /,
         key: SigningKey | None = None,
+        signer: dns.name.Name | None = None,
         bogus: bool = False,
     ) -> dns.rrset.RRset:
         assert self.zone
@@ -149,11 +161,11 @@ class QueryContext:
             assert keys
             key = keys[0]
 
-        one_hour_ago = datetime.datetime.now() - datetime.timedelta(hours=1)
+        one_hour_ago = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
         signature = dns.dnssec.sign(
             signed,
             key.private_key,
-            key.zone,
+            signer or key.zone,
             key.dnskey[0],
             inception=one_hour_ago,
             lifetime=86400,
@@ -174,5 +186,8 @@ class QueryContext:
             )
 
         return NonExistenceProver.for_query(
-            self.zone, self.current_qname, self.qclass, self.response
+            zone=self.zone,
+            qname=self.current_qname,
+            qclass=self.qclass,
+            response=self.response,
         )

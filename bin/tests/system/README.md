@@ -406,7 +406,9 @@ behavior also makes it easier to follow the idea behind each test.
 A handler declares the queries it handles in its `matcher`, built from the
 matchers in `isctest/asyncserver/matchers.py` (`Qname`, `Qtype`, `Domain`,
 `Flags`, ...) combined with `&`, `|` and `~`; the first installed handler
-whose matcher matches a query handles it.  Please see
+whose matcher matches a query handles it.  `Flags` takes header and EDNS
+flags alike: `Flags(dns.flags.DO)` matches the queries that ask for DNSSEC
+records.  Please see
 `isctest/asyncserver/handlers.py` for up-to-date information on available handler classes
 and existing `ans.py` files for how they can be used in practice.  Consult the
 log files (`ans.run`) in case a query is not matched by its intended handler.
@@ -465,6 +467,13 @@ configured otherwise).  `qctx.prepare_new_response(with_zone_data=False)`
 replaces the prepared answer with that stub; `with_zone_data=True` restores
 it.
 
+The prepared response answers the query's EDNS as well: its OPT record
+copies the DO bit and advertises a UDP payload size of 1232.  A handler adds
+EDNS options to that record with `qctx.add_edns_options()`, or declares them
+as the `edns_options` of a `SingleResponseHandler`.  dnspython's
+`Message.use_edns()` rebuilds the record from its arguments and loses the
+rest, so call it only to strip EDNS, with `None`.
+
 A signed zone is served the way `named` would serve it.  The zone is
 `zones/<origin>.db.signed` with its keys in `ansN/keys/`; the test's
 `bootstrap()` puts both in place, see [the
@@ -473,10 +482,13 @@ prepared response carries the RRSIGs, the DS records at delegations, and the
 NSEC or NSEC3 records proving non-existence, wildcard expansion and empty
 non-terminals, Opt-Out and closest-encloser proofs included.  A handler that
 forges records of its own signs them with `qctx.sign(rrset)` (any key from
-`qctx.keys`, or `bogus=True` for an invalid signature), reads a stored
-signature with `qctx.get_rrsig(rrset)` and adds denial-of-existence records
-with the `qctx.nsecx.prove_*()` methods; see `isctest/asyncserver/dnssec.py`
-and the tests under `isctest/asyncserver/tests/dnssec/`.
+`qctx.keys`, `signer=` to name another zone as the signer, or `bogus=True`
+for an invalid signature), reads a stored signature with `qctx.get_rrsig(rrset)`
+and adds denial-of-existence records with the `qctx.nsecx.prove_*()` methods;
+see `isctest/asyncserver/dnssec.py` and the tests under
+`isctest/asyncserver/tests/dnssec/`.  A handler that forges NSEC3 records takes
+the zone's parameters with `isctest.zone.Nsec3Params.from_zone(qctx.zone)`; its
+`owner()` and `rdata()` give the owner name and the RDATA of a record.
 
 **NOTE:** For returning static responses, subclassing `SingleResponseHandler` is
 strongly recommended instead of implementing the `get_responses()` generator
