@@ -37,12 +37,12 @@ def bootstrap():
     at startup.  Attaches a PythonZoneKey to the attacker Zone so that
     parent.configure() derives the DS and passes it to dnssec-signzone.
     """
-    attacker = Zone("attacker.rrsig-labels-signer", ANS4, signed=False)
+    attacker = Zone("attacker.rrsig-labels-signer", ANS4)
     attacker_key = PythonZoneKey.generate(attacker)
     attacker_key.write_private_key_pem("ans4/attacker_rrsig_labels_signer.pem")
     attacker.keys = [attacker_key]
 
-    unsigned = Zone("unsigned.rrsig-labels-signer", NS2, signed=False)
+    unsigned = Zone("unsigned.rrsig-labels-signer", NS2)
     unsigned.render()
 
     parent = Zone("rrsig-labels-signer", NS2, signed=True)
