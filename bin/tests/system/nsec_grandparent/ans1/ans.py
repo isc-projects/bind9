@@ -9,11 +9,10 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterable
 
 import abc
 
-import dns.dnssec
 import dns.name
 import dns.rcode
 import dns.rdata
@@ -24,6 +23,7 @@ import dns.rrset
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
 from isctest.asyncserver.matchers import Qname, Qtype
+from isctest.zone import Nsec3Params
 
 MAX_VALIDATIONS_PER_FETCH = 16
 
@@ -31,9 +31,11 @@ MAX_VALIDATIONS_PER_FETCH = 16
 def rrset(
     owner: str | dns.name.Name,
     rdtype: dns.rdatatype.RdataType,
-    rdata: str,
+    rdata: str | dns.rdata.Rdata,
     ttl: int = 300,
 ) -> dns.rrset.RRset:
+    if isinstance(rdata, dns.rdata.Rdata):
+        return dns.rrset.from_rdata(owner, ttl, rdata)
     return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rdtype, rdata)
 
 
@@ -46,15 +48,15 @@ def nsec(owner: str | dns.name.Name, next_name: str, types: str) -> dns.rrset.RR
 
 
 def nsec3(
-    owner: str | dns.name.Name,
-    next_hash: str,
-    salt: bytes | None = None,
-    iterations: int = 0,
+    name: dns.name.Name,
+    origin: dns.name.Name,
+    params: Nsec3Params,
+    types: Iterable[dns.rdatatype.RdataType] = (dns.rdatatype.NS,),
 ) -> dns.rrset.RRset:
     return rrset(
-        owner,
+        params.owner(name, origin=origin),
         dns.rdatatype.NSEC3,
-        f"1 0 {iterations} {salt.hex() if salt else '-'} {next_hash} NS",
+        params.rdata(next_name=name, types=types),
     )
 
 
@@ -156,9 +158,7 @@ class GrandchildDsNsec3Handler(SpoofedNsecHandler):
     @property
     def spoofed_rrset(self) -> dns.rrset.RRset:
         qname = dns.name.from_text(self.qname)
-        nsec3_hash = dns.dnssec.nsec3_hash(qname, None, 0, 1)
-        nsec3_owner = dns.name.from_text(nsec3_hash, origin=qname.parent().parent())
-        return nsec3(nsec3_owner, nsec3_hash)
+        return nsec3(qname, qname.parent().parent(), Nsec3Params())
 
 
 class GrandsiblingDsHandler(ResponseHandler):
@@ -185,25 +185,10 @@ class GrandsiblingDsHandler(ResponseHandler):
         parent_origin = qctx.zone.origin.parent()
         sibling_origin = dns.name.from_text("attacker", origin=parent_origin)
 
-        nsec3param = qctx.zones[sibling_origin].get_rdataset(
-            sibling_origin, dns.rdatatype.NSEC3PARAM
-        )
-        assert nsec3param
-
         # Salt for this zone is specifically chosen at signing time; see
         # docstring above and bootstrap() in tests_nsec_grandparent.py.
-        forged_nsec3_hash = dns.dnssec.nsec3_hash(
-            qctx.qname, nsec3param[0].salt, nsec3param[0].iterations, 1
-        )
-        forged_nsec3_owner = dns.name.from_text(
-            forged_nsec3_hash, origin=sibling_origin
-        )
-        forged_nsec3_rrset = nsec3(
-            forged_nsec3_owner,
-            forged_nsec3_hash,
-            salt=nsec3param[0].salt,
-            iterations=nsec3param[0].iterations,
-        )
+        sibling_nsec3 = Nsec3Params.from_zone(qctx.zones[sibling_origin])
+        forged_nsec3_rrset = nsec3(qctx.qname, sibling_origin, sibling_nsec3)
 
         sibling_key = qctx.keys[sibling_origin][0]
         forged_nsec3_rrsig = qctx.sign(forged_nsec3_rrset, key=sibling_key)

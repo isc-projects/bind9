@@ -13,7 +13,7 @@ from re import compile as Re
 
 from dnssec_py.common import DNSSEC_PY_MARK
 from isctest.template import NS2, NS3, zones
-from isctest.zone import Zone, configure_root
+from isctest.zone import Nsec3Params, Zone, configure_root
 
 import isctest
 
@@ -21,12 +21,15 @@ pytestmark = DNSSEC_PY_MARK
 
 
 def bootstrap():
-    sub = Zone("sub.nsec3-iter-too-many", NS3, signed=False)
+    sub = Zone("sub.nsec3-iter-too-many", NS3)
     sub.configure()
 
     parent = Zone("nsec3-iter-too-many", NS2, signed=True)
     parent.delegations = [sub]
-    parent.configure(sign_params="-3 A1B2C3D4 -H too-many -H 51")
+    parent.configure(
+        nsec3=Nsec3Params(salt="A1B2C3D4", iterations=51),
+        sign_params="-H too-many",
+    )
 
     root = configure_root([parent])
 

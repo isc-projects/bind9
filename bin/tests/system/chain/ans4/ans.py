@@ -429,7 +429,6 @@ class ChainResponseHandler(ResponseHandler):
         for rrset in self._additional_rrsets:
             qctx.response.additional.append(rrset)
 
-        qctx.response.use_edns()
         yield DnsResponseSend(qctx.response)
 
     def _non_chain_answer(self, qctx: QueryContext) -> list[dns.rrset.RRset]:

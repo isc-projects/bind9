@@ -39,11 +39,11 @@ pytestmark = [
 
 def bootstrap():
     child = isctest.zone.Zone("evil.f025.test.", isctest.template.ANS1, signed=True)
-    child.configure(csk=True, sign_params="-3 -")
+    child.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     parent = isctest.zone.Zone("f025.test.", isctest.template.ANS1, signed=True)
     parent.delegations = [child]
-    parent.configure(csk=True, sign_params="-3 -")
+    parent.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     return {"trust_anchors": parent.trust_anchors()}
 

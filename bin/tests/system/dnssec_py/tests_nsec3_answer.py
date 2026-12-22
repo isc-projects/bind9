@@ -22,7 +22,6 @@ import time
 
 from hypothesis import assume, given
 
-import dns.dnssec
 import dns.message
 import dns.name
 import dns.rcode
@@ -36,7 +35,7 @@ import pytest
 from dnssec_py.common import DNSSEC_PY_MARK
 from isctest.hypothesis.strategies import dns_names, sampled_from
 from isctest.template import NS2, zones
-from isctest.zone import Zone, configure_root
+from isctest.zone import Nsec3Params, Zone, configure_root
 
 import isctest
 
@@ -50,10 +49,10 @@ def bootstrap():
         signed=True,
     )
     zone.add_keys()
-    salt = int(time.time()) // 3600 % 65536
-    salt_hex = f"{salt:04X}"
-    isctest.log.info(f"NSEC3 salt for this hour: {salt_hex}")
-    zone.sign(f"-3 {salt_hex}")
+    hour = int(time.time()) // 3600 % 65536
+    salt = f"{hour:04X}"
+    isctest.log.info(f"NSEC3 salt for this hour: {salt}")
+    zone.sign(nsec3=Nsec3Params(salt=salt))
 
     root = configure_root([zone])
     return {
@@ -424,13 +423,10 @@ class NSEC3Checker:
         return False
 
     def hash_name(self, name: dns.name.Name) -> dns.name.Name:
-        nhash = dns.dnssec.nsec3_hash(
-            name,
-            salt=self.params.salt,
-            iterations=self.params.iterations,
-            algorithm=self.params.algorithm,
+        nsec3 = Nsec3Params(
+            salt=(self.params.salt or b"").hex(), iterations=self.params.iterations
         )
-        return dns.name.from_text(nhash, SUFFIX)
+        return nsec3.owner(name, origin=SUFFIX)
 
     def prove_name_does_not_exist(self, name: dns.name.Name) -> dns.rrset.RRset:
         """

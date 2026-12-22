@@ -70,13 +70,13 @@ class SldDelegationHandler(ResponseHandler):
 class Ns1AHandler(SingleResponseHandler):
     matcher = Qname(NS1) & Qtype(dns.rdatatype.A)
     answer = [a(NS1)]
-    edns = None
+    edns_version = None
 
 
 class Ns1AaaaHandler(SingleResponseHandler):
     matcher = Qname(NS1) & Qtype(dns.rdatatype.AAAA)
     answer = [aaaa(NS1)]
-    edns = None
+    edns_version = None
 
 
 class NegativeSoaHandler(ResponseHandler):

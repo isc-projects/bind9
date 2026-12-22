@@ -16,7 +16,6 @@ import abc
 import bisect
 import functools
 
-import dns.dnssec
 import dns.message
 import dns.name
 import dns.rdataclass
@@ -60,6 +59,7 @@ class NonExistenceProver(abc.ABC):
     @classmethod
     def for_query(
         cls,
+        *,
         zone: dns.zone.Zone,
         qname: dns.name.Name,
         qclass: dns.rdataclass.RdataClass,
@@ -228,17 +228,8 @@ class Nsec3NonExistenceProver(NonExistenceProver):
 
     def _get_nsec3_owner(self, name: dns.name.Name) -> dns.name.Name:
         assert self.zone.origin
-
-        nsec3param = self.zone.get_rdataset(self.zone.origin, dns.rdatatype.NSEC3PARAM)
-        assert nsec3param
-
-        nsec3_hash = dns.dnssec.nsec3_hash(
-            name,
-            nsec3param[0].salt,
-            nsec3param[0].iterations,
-            nsec3param[0].algorithm,
-        )
-        return dns.name.from_text(nsec3_hash, origin=self.zone.origin)
+        nsec3 = isctest.zone.Nsec3Params.from_zone(self.zone)
+        return nsec3.owner(name, origin=self.zone.origin)
 
     def _add_nsec3_matching(self, name: dns.name.Name) -> None:
         nsec3_owner = self._get_nsec3_owner(name)

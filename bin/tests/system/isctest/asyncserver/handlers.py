@@ -17,6 +17,7 @@ import abc
 import asyncio
 import logging
 
+import dns.edns
 import dns.exception
 import dns.message
 import dns.rcode
@@ -242,13 +243,19 @@ class SingleResponseHandler(ResponseHandler):
         return 0.0
 
     @property
-    def edns(self) -> int | bool | None | _UnsetEdnsType:
+    def edns_version(self) -> int | None | _UnsetEdnsType:
         """
-        Value passed to the response's ``use_edns()``.  Left unset by default,
-        so EDNS is untouched; set it to anything ``use_edns()`` accepts (e.g.
-        ``None`` to strip EDNS and mimic a non-EDNS server).
+        EDNS version of the response, or ``None`` to strip EDNS from it and
+        mimic a non-EDNS server.  Left unset by default, so EDNS is untouched.
         """
         return _UnsetEdnsType()
+
+    @property
+    def edns_options(self) -> Sequence[dns.edns.Option]:
+        """
+        EDNS options to be added to the response.
+        """
+        return []
 
     @final
     async def get_responses(
@@ -260,8 +267,11 @@ class SingleResponseHandler(ResponseHandler):
         qctx.response.additional.extend(self.additional)
         if self.rcode is not None:
             qctx.response.set_rcode(self.rcode)
-        if not isinstance(self.edns, _UnsetEdnsType):
-            qctx.response.use_edns(self.edns)
+        if not isinstance(self.edns_version, _UnsetEdnsType):
+            qctx.response.use_edns(self.edns_version, qctx.response.ednsflags)
+        if self.edns_options:
+            assert self.edns_version is not None, "edns_options with edns_version None"
+            qctx.add_edns_options(*self.edns_options)
         yield DnsResponseSend(
             qctx.response, authoritative=self.authoritative, delay=self.delay
         )

@@ -273,17 +273,29 @@ class EdnsOptions(Matcher):
 
 class Flags(Matcher):
     """
-    Match queries with all the given header flags set.
+    Match queries with all the given header and/or EDNS flags set.
     """
 
-    def __init__(self, flags: dns.flags.Flag) -> None:
-        self._flags = flags
+    def __init__(self, *flags: dns.flags.Flag | dns.flags.EDNSFlag) -> None:
+        self._flags = dns.flags.Flag(0)
+        self._edns_flags = dns.flags.EDNSFlag(0)
+        for flag in flags:
+            if isinstance(flag, dns.flags.EDNSFlag):
+                self._edns_flags |= flag
+            else:
+                self._flags |= flag
 
     def match(self, qctx: QueryContext) -> bool:
-        return self._flags in dns.flags.Flag(qctx.query.flags)
+        header_match = self._flags in dns.flags.Flag(qctx.query.flags)
+        edns_match = self._edns_flags in dns.flags.EDNSFlag(qctx.query.ednsflags)
+        return header_match and edns_match
 
     def __str__(self) -> str:
-        return f"with flags {dns.flags.to_text(self._flags)}"
+        flags = [
+            dns.flags.to_text(self._flags),
+            dns.flags.edns_to_text(self._edns_flags),
+        ]
+        return f"with flags {' '.join(text for text in flags if text)}"
 
 
 class LabelPredicate(Matcher):

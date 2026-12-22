@@ -70,7 +70,7 @@ def _sign_nsec3_zone(db_in, signed_out, origin) -> isctest.template.TrustAnchor:
         filepath_signed=signed_out,
     )
     zone.add_keys()
-    zone.sign("-3 - -H 0")
+    zone.sign(nsec3=isctest.zone.Nsec3Params())
     return zone.trust_anchors("static-key")[0]
 
 

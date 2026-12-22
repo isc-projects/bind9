@@ -11,6 +11,8 @@
 
 import asyncio
 
+import dns.edns
+import dns.flags
 import dns.message
 import dns.rcode
 import dns.rrset
@@ -24,6 +26,8 @@ from isctest.template import ANS1
 import isctest
 
 pytestmark = pytest.mark.asyncserver_test
+
+EDNS_OPTION = dns.edns.GenericOption(dns.edns.OptionType.make(65001), b"asyncserver")
 
 
 def query(qname: str) -> dns.message.Message:
@@ -76,6 +80,42 @@ def test_changes_after_rendering_reach_the_wire():
             ),
         ],
     )
+
+
+def dnssec_query(qname: str) -> dns.message.Message:
+    msg = isctest.query.create(qname, "A", rd=False)
+    return isctest.query.tcp(msg, ANS1.ip, timeout=3, attempts=1)
+
+
+def test_prepared_response_answers_the_query_edns():
+    res = dnssec_query("fresh.response.test.")
+    assert res.ednsflags & dns.flags.DO
+    assert res.payload == dns.message.DEFAULT_EDNS_PAYLOAD
+
+    res = query("fresh.response.test.")
+    assert not res.ednsflags & dns.flags.DO
+
+
+@pytest.mark.parametrize(
+    "qname", ["edns-option.response.test.", "edns-option-part.response.test."]
+)
+def test_added_edns_option_keeps_the_rest_of_the_opt_record(qname):
+    res = dnssec_query(qname)
+    assert res.options == (EDNS_OPTION,)
+    assert res.ednsflags & dns.flags.DO
+    assert res.payload == dns.message.DEFAULT_EDNS_PAYLOAD
+
+
+def test_edns_version_keeps_the_flags_and_the_extended_rcode():
+    res = dnssec_query("edns-version.response.test.")
+    isctest.check.rcode(res, dns.rcode.BADCOOKIE)
+    assert res.edns == 0
+    assert res.ednsflags & dns.flags.DO
+
+
+def test_edns_version_none_strips_edns():
+    res = dnssec_query("no-edns.response.test.")
+    assert res.edns == -1
 
 
 QUERY = dns.message.make_query("unit.test.", "A")

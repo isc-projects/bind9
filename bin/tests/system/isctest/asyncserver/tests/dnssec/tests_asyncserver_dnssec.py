@@ -26,7 +26,7 @@ pytestmark = pytest.mark.asyncserver_test
 
 def query(qname: str, qtype: str, dnssec: bool = False) -> dns.message.Message:
     msg = isctest.query.create(qname, qtype, dnssec=dnssec, rd=False)
-    return isctest.query.udp(msg, ANS1.ip, timeout=3, attempts=3)
+    return isctest.query.tcp(msg, ANS1.ip, timeout=3, attempts=1)
 
 
 def rrsets(section: list, rdtype: dns.rdatatype.RdataType) -> list:

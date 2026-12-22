@@ -11,6 +11,7 @@
 
 from collections.abc import AsyncGenerator
 
+import dns.edns
 import dns.flags
 import dns.name
 import dns.rcode
@@ -20,15 +21,50 @@ import dns.rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.handlers import SingleResponseHandler
 from isctest.asyncserver.matchers import Qname
 
 ZONE = "response.test."
+EDNS_OPTION = dns.edns.GenericOption(dns.edns.OptionType.make(65001), b"asyncserver")
 
 
 def txt(name: dns.name.Name, text: str) -> dns.rrset.RRset:
     return dns.rrset.from_text(
         name, 300, dns.rdataclass.IN, dns.rdatatype.TXT, f'"{text}"'
     )
+
+
+class EdnsOptionHandler(ResponseHandler):
+    """
+    Add an EDNS option to the prepared response.
+    """
+
+    matcher = Qname(f"edns-option.{ZONE}")
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.add_edns_options(EDNS_OPTION)
+        yield DnsResponseSend(qctx.response)
+
+
+class EdnsOptionPartHandler(SingleResponseHandler):
+    """
+    Declare an EDNS option as a part of a single response.
+    """
+
+    matcher = Qname(f"edns-option-part.{ZONE}")
+    edns_options = [EDNS_OPTION]
+
+
+class EdnsVersionHandler(SingleResponseHandler):
+    """
+    Set the EDNS version of a response that carries an extended RCODE.
+    """
+
+    matcher = Qname(f"edns-version.{ZONE}")
+    rcode = dns.rcode.BADCOOKIE
+    edns_version = 0
 
 
 class FreshResponseHandler(ResponseHandler):
@@ -64,6 +100,15 @@ class LookupHandler(ResponseHandler):
         ]
         response.answer = [rrset for rrset in found if rrset is not None]
         yield DnsResponseSend(response)
+
+
+class NoEdnsHandler(SingleResponseHandler):
+    """
+    Strip EDNS from the response.
+    """
+
+    matcher = Qname(f"no-edns.{ZONE}")
+    edns_version = None
 
 
 class RenderedBeforeSendHandler(ResponseHandler):
@@ -102,8 +147,12 @@ class RollbackHandler(ResponseHandler):
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOTIMP)
     server.install_response_handlers(
+        EdnsOptionHandler(),
+        EdnsOptionPartHandler(),
+        EdnsVersionHandler(),
         FreshResponseHandler(),
         LookupHandler(),
+        NoEdnsHandler(),
         RenderedBeforeSendHandler(),
         RollbackHandler(),
     )

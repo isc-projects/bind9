@@ -41,7 +41,7 @@ pytestmark = [
 
 def bootstrap():
     zone = isctest.zone.Zone("f055.test.", isctest.template.ANS3, signed=True)
-    zone.configure(csk=True, sign_params="-3 -")
+    zone.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     return {"trust_anchors": zone.trust_anchors()}
 
