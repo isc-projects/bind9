@@ -22759,9 +22759,15 @@ zone_rekey(dns_zone_t *zone) {
 	dns_zone_unlock_keyfiles(zone);
 
 	if (result != ISC_R_SUCCESS) {
-		dnssec_log(zone, ISC_LOG_DEBUG(1),
+		dnssec_log(zone,
+			   (result == ISC_R_NOTFOUND) ? ISC_LOG_DEBUG(1)
+						      : ISC_LOG_ERROR,
 			   "zone_rekey:dns_dnssec_findmatchingkeys failed: %s",
 			   isc_result_totext(result));
+		if (result != ISC_R_NOTFOUND) {
+			KASP_UNLOCK(kasp);
+			goto cleanup;
+		}
 	}
 
 	if (kasp != NULL && !offlineksk) {
