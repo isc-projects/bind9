@@ -16,11 +16,9 @@ import pytest
 
 import isctest
 from isctest.hypothesis.strategies import dns_names
+from isctest.zone import Nsec3Params
 
 from hypothesis import strategies, given, settings
-
-from dns.dnssectypes import NSEC3Hash
-import dns.dnssec
 
 NSEC3HASH = os.environ.get("NSEC3HASH")
 
@@ -135,9 +133,7 @@ def test_nsec3hash_acceptable_values(domain, it, salt_bytes) -> None:
     else:
         salt_text = salt_bytes.hex()
     # calculate the hash using dnspython:
-    hash1 = dns.dnssec.nsec3_hash(
-        domain, salt=salt_bytes, iterations=it, algorithm=NSEC3Hash.SHA1
-    )
+    hash1 = Nsec3Params(salt=salt_bytes.hex(), iterations=it).hash(domain)
 
     # calculate the hash using nsec3hash:
     cmd = isctest.run.cmd([NSEC3HASH, salt_text, "1", str(it), str(domain)])
