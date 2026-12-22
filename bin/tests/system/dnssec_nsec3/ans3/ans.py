@@ -75,9 +75,8 @@ class AttackDsHandler(ResponseHandler):
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
         assert qctx.zone
-        assert qctx.zone.origin
         forged_nsec3_covering_rrset = minimal_covering_nsec3(
-            qctx.qname, qctx.zone.origin, opt_out=True
+            qctx.qname, qctx.zone, opt_out=True
         )
         forged_nsec3_covering_rrsig = qctx.sign(forged_nsec3_covering_rrset, bogus=True)
         qctx.response.authority.append(forged_nsec3_covering_rrset)

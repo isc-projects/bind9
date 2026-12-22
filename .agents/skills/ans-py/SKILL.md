@@ -427,10 +427,10 @@ family of names it answers for:
 
 Every `if` inside `get_responses()` is suspect.  A branch on anything
 the matcher could have decided, the query's type, name or protocol, a
-label of the name, an EDNS option, what the zone holds for the name,
-or how many queries came before, is dispatch, and dispatch is the
-matcher's job: each branch becomes its own handler with the criterion
-in its `matcher`, installed before the general one so that
+header or EDNS flag, a label of the name, an EDNS option, what the zone
+holds for the name, or how many queries came before, is dispatch, and
+dispatch is the matcher's job: each branch becomes its own handler with
+the criterion in its `matcher`, installed before the general one so that
 first-match-wins routes to it, and a branch that only passed the
 prepared response through is dropped and falls through to it.  What
 stays inside `get_responses()` is the shaping of the responses the
@@ -661,7 +661,7 @@ class BadCookieHandler(ResponseHandler):
     ) -> AsyncGenerator[DnsResponseSend, None]:
         cookie = self.matcher.of(WithCookie).matched_cookie
         cookie.server = b"\x11\x22\x33\x44\x55\x66\x77\x88"
-        qctx.response.use_edns(options=[cookie])
+        ...
         qctx.response.set_rcode(dns.rcode.BADCOOKIE)
         yield DnsResponseSend(qctx.response)
 
@@ -1466,15 +1466,112 @@ The signature goes on last, in a wrapper, `xfer/ans5/ans.py` as of
             self._apply_tsig_context(response_action.response)
 ```
 
+### EDNS options are added to the prepared response
+
+The prepared response already answers the query's EDNS: its OPT record
+copies the DO bit and advertises the default payload size.  Add an
+option to that record with `qctx.add_edns_options()`, or declare it as
+the `edns_options` part of a `SingleResponseHandler`.  dnspython's
+`Message.use_edns()` does not edit the record, it rebuilds it from its
+arguments, and every argument left out falls back to its default, the
+flags among them; call it only to strip EDNS, with `None`.
+
+The response to a query without EDNS has no OPT record to add options
+to, and `qctx.add_edns_options()` asserts there.  When such queries can
+reach the handler, put `Edns()` into its matcher, so that they fall
+through to another one.
+
+#### Examples
+
+A cookie attached with `use_edns()`, 8e9f7a3c7c.  Before:
+
+```python
+# cookie/cookie_ans.py:44-50 before 8e9f7a3c7c
+def add_cookie(qctx: QueryContext) -> None:
+    for cookie in qctx.query.get_options(dns.edns.OptionType.COOKIE):
+        if len(cookie.server) == 0:
+            cookie.server = cookie.client
+
+        qctx.response.use_edns(options=[cookie])
+        return
+```
+
+After:
+
+```python
+# cookie/cookie_ans.py:44-50 at 8e9f7a3c7c
+def add_cookie(qctx: QueryContext) -> None:
+    for cookie in qctx.query.get_options(dns.edns.OptionType.COOKIE):
+        if len(cookie.server) == 0:
+            cookie.server = cookie.client
+
+        qctx.add_edns_options(cookie)
+        return
+```
+
+The option of a fixed response, d8504bd2dd.  Before:
+
+```python
+# resolver/ans2/ans.py:107-118 before d8504bd2dd
+class ZoneVersionHandler(ResponseHandler):
+    matcher = Qname("zoneversion.")
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.response.authority.append(soa("."))
+        zoneversion_opt = dns.edns.GenericOption(
+            dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
+        )
+        qctx.response.use_edns(edns=0, options=[zoneversion_opt])
+        yield DnsResponseSend(qctx.response, authoritative=False)
+```
+
+After, the option is a part like the others:
+
+```python
+# resolver/ans2/ans.py:107-115 at d8504bd2dd
+class ZoneVersionHandler(SingleResponseHandler):
+    matcher = Qname("zoneversion.")
+    authority = [soa(".")]
+    authoritative = False
+    edns_options = [
+        dns.edns.GenericOption(
+            dns.edns.OptionType.make(19), bytes.fromhex("000101022304")
+        )
+    ]
+```
+
+#### Negative examples
+
+A server that mimics one without EDNS support removes the OPT record,
+with `edns_version = None` or with `use_edns(None)` in a handler:
+
+```python
+# forward/ans6/ans.py:70-73,82-88 at 2a215845b4
+class Ns1AHandler(SingleResponseHandler):
+    matcher = Qname(NS1) & Qtype(dns.rdatatype.A)
+    answer = [a(NS1)]
+    edns_version = None
+...
+class NegativeSoaHandler(ResponseHandler):
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.response.use_edns(None)
+        qctx.response.authority.append(soa(qctx.qname))
+        yield DnsResponseSend(qctx.response)
+```
+
 ### A handler that sends one response declares its parts
 
 When a handler sends one response whose parts it can state up front,
 state them instead of writing code that assembles them: subclass
 `SingleResponseHandler` and set `answer`, `authority`, `additional`,
-`rcode`, `authoritative`, `delay` and `edns` as class attributes; there
-is no `get_responses()` to write.  A part that comes from the
-constructor, or from state the server keeps, is a property that returns
-it.
+`rcode`, `authoritative`, `delay`, `edns_version` and `edns_options` as
+class attributes; there is no `get_responses()` to write.  A part that
+comes from the constructor, or from state the server keeps, is a
+property that returns it.
 
 #### Examples
 
@@ -1798,6 +1895,60 @@ After, the zone object holds them decoded:
         self._modify_name, _ = modify
 ```
 
+NSEC3 hashes shifted by hand, with the hash parameters assumed rather
+than read from the zone, 969b568463.  Before:
+
+```python
+# dnssec_nsec3/dnssec_nsec3_ans.py:21-54 before 969b568463
+def base32hex_delta(base32_hash: str, delta: int) -> str:
+    base32_hash_raw = base64.b32hexdecode(base32_hash)
+    base32_hash_raw_length = len(base32_hash_raw)
+    base32_hash_value = int.from_bytes(base32_hash_raw, "big")
+    base32_hash_value_with_delta = base32_hash_value + delta
+    base32_hash_value_with_delta %= 1 << (8 * base32_hash_raw_length)
+    base32_hash_raw_with_delta = base32_hash_value_with_delta.to_bytes(
+        base32_hash_raw_length, "big"
+    )
+    base32_hash_with_delta = base64.b32hexencode(base32_hash_raw_with_delta)
+    return base32_hash_with_delta.decode("ascii")
+...
+def minimal_covering_nsec3(
+    name: dns.name.Name, origin: dns.name.Name, opt_out: bool = False
+) -> dns.rrset.RRset:
+    nsec3_hash = dns.dnssec.nsec3_hash(name, None, 0, 1)
+    nsec3_hash_just_before = base32hex_delta(nsec3_hash, -1)
+    nsec3_hash_just_after = base32hex_delta(nsec3_hash, +1)
+    nsec3_owner = dns.name.from_text(nsec3_hash_just_before, origin=origin)
+    return rrset(
+        nsec3_owner,
+        dns.rdatatype.NSEC3,
+        f'1 {"1" if opt_out else "0"} 0 - {nsec3_hash_just_after} TXT RRSIG',
+    )
+```
+
+After, `isctest.zone.Nsec3Params` takes the parameters from the zone's
+NSEC3PARAM and gives the owner name and the RDATA of the record, one
+hash below and one above the name's:
+
+```python
+# dnssec_nsec3/dnssec_nsec3_ans.py:33-47 at 969b568463
+def minimal_covering_nsec3(
+    name: dns.name.Name, zone: dns.zone.Zone, opt_out: bool = False
+) -> dns.rrset.RRset:
+    assert zone.origin
+    nsec3 = Nsec3Params.from_zone(zone)
+    return rrset(
+        nsec3.owner(name, origin=zone.origin, offset=-1),
+        dns.rdatatype.NSEC3,
+        nsec3.rdata(
+            next_name=name,
+            types=[dns.rdatatype.TXT, dns.rdatatype.RRSIG],
+            offset=+1,
+            optout=opt_out,
+        ),
+    )
+```
+
 A message truncated by one byte after it was built, `tsig/ans2/ans.py`
 as of 7dfca66681:
 
@@ -1840,7 +1991,8 @@ it rather than building it by hand: the prepared response, or the zone's
 own records and signatures from `qctx.zone` and `qctx.get_rrsig()`, TTLs
 included, with only what the attack needs changed.  A record the zone
 does not hold is built and signed with `qctx.sign()`, with a key from
-`qctx.keys` when another zone's key must sign it, and `bogus=True` for a
+`qctx.keys` when another zone's key must sign it, `signer=` when the
+signature must name a zone other than the key's, and `bogus=True` for a
 signature that must not verify.  A server whose behavior is the signed
 zone plus one wrong thing is a signed zone file and one handler that
 edits the prepared response.
@@ -1966,7 +2118,7 @@ d55c8fd8ab:
 # nsec3_impersonation/tests_nsec3_impersonation.py:39-52 at d55c8fd8ab
 def bootstrap():
     parent_origin = "tld.test"
-    parent_nsec3_hash = dns.dnssec.nsec3_hash(parent_origin, None, 0, 1)
+    parent_nsec3_hash = ...
 
     child_origin = f"{parent_nsec3_hash}.{parent_origin}"
 
@@ -1975,7 +2127,7 @@ def bootstrap():
 
     parent = isctest.zone.Zone(parent_origin, isctest.template.ANS1, signed=True)
     parent.delegations = [child]
-    parent.configure(csk=True, sign_params="-3 -")
+    parent.configure(csk=True, ...)
 
     return {"trust_anchors": parent.trust_anchors()}
 
@@ -1983,24 +2135,12 @@ def bootstrap():
     async def get_responses(
         self, qctx: QueryContext
     ) -> AsyncGenerator[DnsResponseSend, None]:
-        qctx.prepare_new_response(with_zone_data=False)
-        qctx.response.set_rcode(dns.rcode.NXDOMAIN)
-
-        assert qctx.soa
-        qctx.response.authority.append(qctx.soa)
-        if soa_rrsig := qctx.get_rrsig(qctx.soa):
-            qctx.response.authority.append(soa_rrsig)
-
-        assert qctx.zone
-        assert qctx.zone.origin
-        parent_apex_hash = dns.dnssec.nsec3_hash(qctx.zone.origin, None, 0, 1)
-        child_origin = dns.name.from_text(parent_apex_hash, origin=qctx.zone.origin)
+        ...
+        child_origin = ...
         child_signing_key = qctx.keys[child_origin][0]
 
         nsec3_rrset = rrset(
-            child_origin,
-            dns.rdatatype.NSEC3,
-            f"1 0 0 - {parent_apex_hash} NS SOA RRSIG DNSKEY NSEC3PARAM",
+            ...
         )
         nsec3_rrsig = qctx.sign(nsec3_rrset, key=child_signing_key)
         qctx.response.authority.append(nsec3_rrset)
@@ -2773,12 +2913,12 @@ attribute in it that nothing reads misleads: it looks like a part the
 framework sends, or a setting some code consults, and it is neither.
 The class body therefore holds only the attributes its base class reads:
 `matcher`, and for a `SingleResponseHandler` the parts of the response,
-`answer`, `authority`, `additional`, `rcode`, `authoritative`, `delay`
-and `edns`.  A base class of the server's own may read more, as a delay
-or a limit its subclasses set.  A value a part is built from is not an
-attribute of its own: it is spelled inline, as an f-string when it is
-derived from another, or it is a module constant or a builder's default
-when several handlers share it.
+`answer`, `authority`, `additional`, `rcode`, `authoritative`, `delay`,
+`edns_version` and `edns_options`.  A base class of the server's own may
+read more, as a delay or a limit its subclasses set.  A value a part is
+built from is not an attribute of its own: it is spelled inline, as an
+f-string when it is derived from another, or it is a module constant or
+a builder's default when several handlers share it.
 
 #### Examples
 

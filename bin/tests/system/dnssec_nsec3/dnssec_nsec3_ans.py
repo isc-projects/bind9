@@ -9,46 +9,39 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-import base64
-
-import dns.dnssec
 import dns.name
+import dns.rdata
 import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
+import dns.zone
 
-
-def base32hex_delta(base32_hash: str, delta: int) -> str:
-    base32_hash_raw = base64.b32hexdecode(base32_hash)
-    base32_hash_raw_length = len(base32_hash_raw)
-    base32_hash_value = int.from_bytes(base32_hash_raw, "big")
-    base32_hash_value_with_delta = base32_hash_value + delta
-    base32_hash_value_with_delta %= 1 << (8 * base32_hash_raw_length)
-    base32_hash_raw_with_delta = base32_hash_value_with_delta.to_bytes(
-        base32_hash_raw_length, "big"
-    )
-    base32_hash_with_delta = base64.b32hexencode(base32_hash_raw_with_delta)
-    return base32_hash_with_delta.decode("ascii")
+from isctest.zone import Nsec3Params
 
 
 def rrset(
     owner: dns.name.Name | str,
     rtype: dns.rdatatype.RdataType,
-    rdata: str,
+    rdata: str | dns.rdata.Rdata,
     ttl: int = 300,
 ) -> dns.rrset.RRset:
+    if isinstance(rdata, dns.rdata.Rdata):
+        return dns.rrset.from_rdata(owner, ttl, rdata)
     return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rtype, rdata)
 
 
 def minimal_covering_nsec3(
-    name: dns.name.Name, origin: dns.name.Name, opt_out: bool = False
+    name: dns.name.Name, zone: dns.zone.Zone, opt_out: bool = False
 ) -> dns.rrset.RRset:
-    nsec3_hash = dns.dnssec.nsec3_hash(name, None, 0, 1)
-    nsec3_hash_just_before = base32hex_delta(nsec3_hash, -1)
-    nsec3_hash_just_after = base32hex_delta(nsec3_hash, +1)
-    nsec3_owner = dns.name.from_text(nsec3_hash_just_before, origin=origin)
+    assert zone.origin
+    nsec3 = Nsec3Params.from_zone(zone)
     return rrset(
-        nsec3_owner,
+        nsec3.owner(name, origin=zone.origin, offset=-1),
         dns.rdatatype.NSEC3,
-        f'1 {"1" if opt_out else "0"} 0 - {nsec3_hash_just_after} TXT RRSIG',
+        nsec3.rdata(
+            next_name=name,
+            types=[dns.rdatatype.TXT, dns.rdatatype.RRSIG],
+            offset=+1,
+            optout=opt_out,
+        ),
     )

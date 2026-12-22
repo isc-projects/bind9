@@ -45,7 +45,7 @@ class AncestorWildcardNsec3Handler(ResponseHandler):
         parent_signing_key = qctx.keys[parent_origin][0]
 
         forged_nsec3_covering_rrset = minimal_covering_nsec3(
-            qctx.qname.parent(), parent_origin
+            qctx.qname.parent(), qctx.zones[parent_origin]
         )
         forged_nsec3_covering_rrsig = qctx.sign(
             forged_nsec3_covering_rrset, key=parent_signing_key

@@ -9,7 +9,6 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-import dns.dnssec
 import dns.name
 import dns.rdataclass
 import dns.rdatatype
@@ -17,7 +16,8 @@ import pytest
 
 import isctest
 
-APEX_HASH = dns.dnssec.nsec3_hash("tld.test.", None, 0, 1)
+NSEC3 = isctest.zone.Nsec3Params()
+APEX_HASH = NSEC3.hash("tld.test.")
 ATTACKER = f"{APEX_HASH.lower()}.tld.test."
 VICTIM = "victim.tld.test."
 AUTH = isctest.template.ANS1.ip
@@ -35,7 +35,7 @@ pytestmark = [
 
 def bootstrap():
     parent_origin = "tld.test"
-    parent_nsec3_hash = dns.dnssec.nsec3_hash(parent_origin, None, 0, 1)
+    parent_nsec3_hash = NSEC3.hash(parent_origin)
 
     child_origin = f"{parent_nsec3_hash}.{parent_origin}"
 
@@ -44,7 +44,7 @@ def bootstrap():
 
     parent = isctest.zone.Zone(parent_origin, isctest.template.ANS1, signed=True)
     parent.delegations = [child]
-    parent.configure(csk=True, sign_params="-3 -")
+    parent.configure(csk=True, nsec3=NSEC3)
 
     return {"trust_anchors": parent.trust_anchors()}
 

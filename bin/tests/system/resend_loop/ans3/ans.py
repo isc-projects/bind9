@@ -85,7 +85,7 @@ class BadCookieHandler(ResponseHandler):
     ) -> AsyncGenerator[DnsResponseSend, None]:
         cookie = self.matcher.of(WithCookie).matched_cookie
         cookie.server = b"\x11\x22\x33\x44\x55\x66\x77\x88"
-        qctx.response.use_edns(options=[cookie])
+        qctx.add_edns_options(cookie)
         qctx.response.set_rcode(dns.rcode.BADCOOKIE)
         yield DnsResponseSend(qctx.response)
 

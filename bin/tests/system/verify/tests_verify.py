@@ -16,20 +16,17 @@ import re
 import time
 
 from cryptography.hazmat.primitives.asymmetric import rsa
-from dns.dnssectypes import NSEC3Hash
 from dns.rdtypes.dnskeybase import Flag
 
 import dns.dnssec
 import dns.name
-import dns.rdata
-import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
 import dns.zone
 import pytest
 
 from isctest.template import zones
-from isctest.zone import Zone
+from isctest.zone import Nsec3Params, Zone
 
 import isctest
 
@@ -91,15 +88,19 @@ def bootstrap():
             # verify a zone with both a valid and invalid NSEC3PARAM record.
             if nsec3:
                 origin = dns.name.from_text(f"{name}.")
-                hashname = dns.dnssec.nsec3_hash(
-                    origin, salt=b"", iterations=0, algorithm=NSEC3Hash.SHA1
+                params = Nsec3Params()
+                nsec3rdata = params.rdata(
+                    next_name=origin,
+                    types=[
+                        dns.rdatatype.SOA,
+                        dns.rdatatype.NS,
+                        dns.rdatatype.A,
+                        dns.rdatatype.NSEC3PARAM,
+                        dns.rdatatype.DNSKEY,
+                        dns.rdatatype.RRSIG,
+                    ],
                 )
-                nsec3rdata = dns.rdata.from_text(
-                    rdclass=dns.rdataclass.IN,
-                    rdtype=dns.rdatatype.NSEC3,
-                    tok=f"1 0 0 - {hashname} SOA NS A NSEC3PARAM DNSKEY RRSIG",
-                )
-                nsec3_owner = dns.name.from_text(f"{hashname}.{name}.")
+                nsec3_owner = params.owner(origin, origin=origin)
                 nsec3_rrset = dns.rrset.from_rdata(nsec3_owner, 300, nsec3rdata)
 
                 inception = int(time.time()) - 30

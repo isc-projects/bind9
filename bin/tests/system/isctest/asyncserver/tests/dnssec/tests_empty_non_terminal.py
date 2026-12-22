@@ -56,21 +56,21 @@ NSEC3_ZONE = "nsec3.test."
 OPTOUT_ZONE = "optout.test."
 SALTED_ZONE = "salt.test."
 
-SALT = bytes.fromhex("DEADBEEF")
+SALT = "DEADBEEF"
 
-SIGNZONE_PARAMS = {
-    NSEC_ZONE: "",
-    NSEC3_ZONE: "-3 -",
-    OPTOUT_ZONE: "-3 - -A",
-    SALTED_ZONE: f"-3 {SALT.hex()}",
+NSEC3_PARAMS = {
+    NSEC_ZONE: None,
+    NSEC3_ZONE: isctest.zone.Nsec3Params(),
+    OPTOUT_ZONE: isctest.zone.Nsec3Params(optout=True),
+    SALTED_ZONE: isctest.zone.Nsec3Params(salt=SALT),
 }
 
 
 def bootstrap():
     trust_anchors = []
-    for name, sign_params in SIGNZONE_PARAMS.items():
+    for name, nsec3 in NSEC3_PARAMS.items():
         zone = isctest.zone.Zone(name, ANS1, signed=True)
-        zone.configure(sign_params=sign_params)
+        zone.configure(nsec3=nsec3)
         trust_anchors += zone.trust_anchors("static-key")
     return {"trust_anchors": trust_anchors}
 
@@ -79,7 +79,7 @@ def auth(
     qname: str, qtype: dns.rdatatype.RdataType = dns.rdatatype.A
 ) -> dns.message.Message:
     msg = isctest.query.create(qname, qtype, rd=False)
-    return isctest.query.udp(msg, ANS1.ip, timeout=3, attempts=3)
+    return isctest.query.tcp(msg, ANS1.ip, timeout=3, attempts=1)
 
 
 def resolve(qname: str) -> dns.message.Message:
@@ -91,7 +91,7 @@ def owners(section: list, rdtype: dns.rdatatype.RdataType) -> set:
     return {rrset.name for rrset in section if rrset.rdtype == rdtype}
 
 
-def nsec3_owner(zone: str, name: str = "@", salt: bytes | None = None) -> dns.name.Name:
+def nsec3_owner(zone: str, name: str = "@", salt: str | None = None) -> dns.name.Name:
     """
     The owner of the NSEC3 record for `name`, given relative to `zone`: the
     name the record is hashed from, which is the one it matches or, for a
