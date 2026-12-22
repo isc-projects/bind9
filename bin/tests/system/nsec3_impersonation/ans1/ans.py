@@ -11,25 +11,14 @@
 
 from collections.abc import AsyncGenerator
 
-import dns.dnssec
-import dns.name
 import dns.rcode
-import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
 from isctest.asyncserver.matchers import Qname, Qtype
-
-
-def rrset(
-    owner: str | dns.name.Name,
-    rdtype: dns.rdatatype.RdataType,
-    rdata: str,
-    ttl: int = 300,
-) -> dns.rrset.RRset:
-    return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rdtype, rdata)
+from isctest.zone import Nsec3Params
 
 
 class Nsec3ParentImpersonationHandler(ResponseHandler):
@@ -60,15 +49,21 @@ class Nsec3ParentImpersonationHandler(ResponseHandler):
 
         assert qctx.zone
         assert qctx.zone.origin
-        parent_apex_hash = dns.dnssec.nsec3_hash(qctx.zone.origin, None, 0, 1)
-        child_origin = dns.name.from_text(parent_apex_hash, origin=qctx.zone.origin)
+        nsec3 = Nsec3Params.from_zone(qctx.zone)
+        child_origin = nsec3.owner(qctx.zone.origin, origin=qctx.zone.origin)
         child_signing_key = qctx.keys[child_origin][0]
 
-        nsec3_rrset = rrset(
-            child_origin,
-            dns.rdatatype.NSEC3,
-            f"1 0 0 - {parent_apex_hash} NS SOA RRSIG DNSKEY NSEC3PARAM",
+        nsec3_rdata = nsec3.rdata(
+            next_name=qctx.zone.origin,
+            types=[
+                dns.rdatatype.NS,
+                dns.rdatatype.SOA,
+                dns.rdatatype.RRSIG,
+                dns.rdatatype.DNSKEY,
+                dns.rdatatype.NSEC3PARAM,
+            ],
         )
+        nsec3_rrset = dns.rrset.from_rdata(child_origin, 300, nsec3_rdata)
         nsec3_rrsig = qctx.sign(nsec3_rrset, key=child_signing_key)
         qctx.response.authority.append(nsec3_rrset)
         qctx.response.authority.append(nsec3_rrsig)
