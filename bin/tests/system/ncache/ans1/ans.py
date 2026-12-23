@@ -12,11 +12,8 @@
 import asyncio
 
 import dns.flags
-import dns.name
 import dns.rcode
-import dns.rdataclass
 import dns.rdatatype
-import dns.rrset
 
 from isctest.asyncserver import (
     ControlCommand,
@@ -27,14 +24,7 @@ from isctest.asyncserver import (
 from isctest.asyncserver.handlers import ResponseHandlerWrapper, SingleResponseHandler
 from isctest.asyncserver.matchers import Flags, Qname, Qtype
 
-
-def rrset(
-    owner: str | dns.name.Name,
-    rdtype: dns.rdatatype.RdataType,
-    *rdata: str,
-    ttl: int = 300,
-) -> dns.rrset.RRset:
-    return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rdtype, *rdata)
+from ..ncache_ans import rrset
 
 
 class HeldAddressHandler(SingleResponseHandler):

@@ -11,11 +11,14 @@
 
 import concurrent.futures
 
+import dns.rrset
 import pytest
 
 import isctest
 
 NAME = "nodata.example."
+ALIAS = "www.gslb.example."
+TARGET = "target.gslb.example."
 
 pytestmark = pytest.mark.extra_artifacts(
     [
@@ -71,3 +74,28 @@ def test_late_cd_answer_meets_cached_nodata(ans1, ns2):
 
     isctest.check.noerror(res)
     isctest.check.empty_answer(res)
+
+
+def test_cd_cname_answer_meets_cached_cname_nodata(ns2):
+    """
+    ans3 serves the unsigned zone gslb.example, in which www.gslb.example
+    has no CNAME record, yet it answers A queries for that name with a
+    CNAME, as some load balancers do.  A CD=0 CNAME query gets the NODATA
+    validated as insecure and cached.  A CD=1 A query then starts a
+    non-validating fetch, whose CNAME answer is less trusted than that
+    negative entry. Because the cache denies the CNAME type (insecurely)
+    and has no information about the target, ns2 must follow the CNAME.
+    """
+    msg = isctest.query.create(ALIAS, "CNAME")
+    res = isctest.query.udp(msg, ns2.ip)
+    isctest.check.noerror(res)
+    isctest.check.noadflag(res)
+    isctest.check.empty_answer(res)
+
+    msg = isctest.query.create(ALIAS, "A", cd=True)
+    res = isctest.query.udp(msg, ns2.ip)
+    isctest.check.noerror(res)
+    assert res.answer == [
+        dns.rrset.from_text(ALIAS, 16, "IN", "CNAME", TARGET),
+        dns.rrset.from_text(TARGET, 300, "IN", "A", "192.0.2.1"),
+    ], res

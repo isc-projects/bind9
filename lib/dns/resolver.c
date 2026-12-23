@@ -5575,6 +5575,22 @@ delete_rrset(fetchctx_t *fctx, dns_name_t *name, dns_rdatatype_t type) {
 	dns_db_detachnode(&node);
 }
 
+/*
+ * A negative cache entry for CNAME or DNAME says only that a query for
+ * that type got no data. It is not an answer for any other type, and
+ * cache lookups for other types ignore it. Return true if the cache kept
+ * such an entry (now bound to 'added') in preference to the less trusted
+ * CNAME or DNAME in 'rdataset' that answers this fetch.
+ */
+static bool
+alias_blocked_by_ncache(fetchctx_t *fctx, dns_rdataset_t *rdataset,
+			dns_rdataset_t *added) {
+	return dns_rdatatype_isalias(rdataset->type) &&
+	       rdataset->type != fctx->type && added != NULL &&
+	       dns_rdataset_isassociated(added) && NEGATIVE(added) &&
+	       added->type == rdataset->type;
+}
+
 static isc_result_t
 cache_rrset(fetchctx_t *fctx, isc_stdtime_t now, dns_name_t *name,
 	    dns_rdataset_t *rdataset, dns_rdataset_t *sigrdataset,
@@ -5632,6 +5648,22 @@ cache_rrset(fetchctx_t *fctx, isc_stdtime_t now, dns_name_t *name,
 	if (result == ISC_R_SUCCESS) {
 		result = dns_db_addrdataset(fctx->cache, node, NULL, now,
 					    rdataset, options | equalok, added);
+	}
+
+	/*
+	 * Without the alias, the fetch would report the negative entry as
+	 * NODATA for a type it does not cover. Replace the entry instead,
+	 * unless DNSSEC validated it as secure: less trusted data never
+	 * replaces a validated denial.
+	 */
+	if (result == DNS_R_UNCHANGED &&
+	    alias_blocked_by_ncache(fctx, rdataset, added) &&
+	    gettrust(added) < dns_trust_secure)
+	{
+		dns_rdataset_disassociate(added);
+		result = dns_db_addrdataset(
+			fctx->cache, node, NULL, now, rdataset,
+			options | equalok | DNS_DBADD_FORCE, added);
 	}
 
 	if (equalok == 0 && result == DNS_R_UNCHANGED) {
