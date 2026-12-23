@@ -21,11 +21,14 @@ import dns.rrset
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
 from isctest.asyncserver.matchers import Qname, Qtype
+from isctest.zone import Nsec3Params
 
 from ..dnssec_py_ans import expand_wildcard, rrset
 
-ZONE = "evil.f217.test."
+PARENT = "f217.test."
+ZONE = f"evil.{PARENT}"
 FORGED_A = "192.0.2.217"
+VALID_A = "192.0.2.218"
 
 INVALID_NSEC3_HASH = "00000000"
 LOWEST_NSEC3_HASH = "0" * 32
@@ -150,12 +153,54 @@ class BothSignedHandler(ForgedWildcardAnswerHandler):
         ]
 
 
+class ValidNsec3GarbageNsecHandler(ResponseHandler):
+    """
+    Answer in PARENT, the signed parent of ZONE, with an A record expanded
+    from a wildcard, with a signature that verifies, and with a correctly
+    signed NSEC3 covering the hashed qname as its NOQNAME proof.  The NSEC3
+    owner also carries an NSEC that covers nothing, with a garbage RRSIG,
+    last in wire order: the validator accepts the NSEC3, and the cache must
+    not store the NSEC in its place.
+    """
+
+    matcher = Qname(f"authentic.{PARENT}") & Qtype(dns.rdatatype.A)
+
+    async def get_responses(
+        self, qctx: QueryContext
+    ) -> AsyncGenerator[DnsResponseSend, None]:
+        qctx.prepare_new_response(with_zone_data=False)
+
+        wildcard_a_rrset = rrset(f"*.{PARENT}", dns.rdatatype.A, VALID_A)
+        wildcard_a_rrsig = qctx.sign(wildcard_a_rrset)
+        qctx.response.answer.append(expand_wildcard(wildcard_a_rrset, qctx.qname))
+        qctx.response.answer.append(expand_wildcard(wildcard_a_rrsig, qctx.qname))
+
+        nsec3_params = Nsec3Params()
+        nsec3_owner = nsec3_params.owner(
+            qctx.qname, origin=dns.name.from_text(PARENT), offset=-1
+        )
+        nsec3_rdata = nsec3_params.rdata(
+            next_name=qctx.qname,
+            types=[dns.rdatatype.A, dns.rdatatype.RRSIG],
+            offset=+1,
+        )
+        nsec3_rrset = rrset(nsec3_owner, dns.rdatatype.NSEC3, nsec3_rdata)
+        nsec_rrset = nsec(nsec3_owner.to_text(), f"0.{nsec3_owner}")
+        qctx.response.authority.append(nsec3_rrset)
+        qctx.response.authority.append(qctx.sign(nsec3_rrset))
+        qctx.response.authority.append(nsec_rrset)
+        qctx.response.authority.append(qctx.sign(nsec_rrset, bogus=True))
+
+        yield DnsResponseSend(qctx.response)
+
+
 def main() -> None:
     server = AsyncDnsServer(default_aa=True, default_rcode=dns.rcode.NOERROR)
     server.install_response_handlers(
         SignedNsecUnsignedNsec3Handler(),
         SignedNsec3UnsignedNsecHandler(),
         BothSignedHandler(),
+        ValidNsec3GarbageNsecHandler(),
     )
     server.run()
 
