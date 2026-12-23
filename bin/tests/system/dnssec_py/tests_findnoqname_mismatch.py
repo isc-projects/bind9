@@ -94,6 +94,14 @@ def _check_proof(response, owner, rdtype, signed):
         assert rrsig is None, response.to_text()
 
 
+def _check_authority_order(response, *rdtypes):
+    """
+    Check the AUTHORITY section holds RRsets of 'rdtypes', in that order.
+    """
+    types = [rrset.rdtype for rrset in response.authority]
+    assert types == list(rdtypes), response.to_text()
+
+
 def _check_forged_answer(server, qname):
     response = _query(server.ip, qname, "A")
     isctest.check.noerror(response)
@@ -114,6 +122,9 @@ def test_malicious_findnoqname_addnoqname_mismatch(ans5):
     _check_proof(
         response, f"{INVALID_NSEC3_HASH}.{ZONE}", dns.rdatatype.NSEC3, signed=False
     )
+    _check_authority_order(
+        response, dns.rdatatype.NSEC, dns.rdatatype.RRSIG, dns.rdatatype.NSEC3
+    )
 
 
 @pytest.mark.asyncserver_test
@@ -126,6 +137,9 @@ def test_malicious_nsec3_then_unsigned_nsec(ans5):
     _check_proof(
         response, f"{LOWEST_NSEC3_HASH}.{ZONE}", dns.rdatatype.NSEC, signed=False
     )
+    _check_authority_order(
+        response, dns.rdatatype.NSEC3, dns.rdatatype.RRSIG, dns.rdatatype.NSEC
+    )
 
 
 @pytest.mark.asyncserver_test
@@ -137,6 +151,13 @@ def test_malicious_both_signed(ans5):
     )
     _check_proof(
         response, f"{LOWEST_NSEC3_HASH}.{ZONE}", dns.rdatatype.NSEC3, signed=True
+    )
+    _check_authority_order(
+        response,
+        dns.rdatatype.NSEC3,
+        dns.rdatatype.RRSIG,
+        dns.rdatatype.NSEC,
+        dns.rdatatype.RRSIG,
     )
 
 
