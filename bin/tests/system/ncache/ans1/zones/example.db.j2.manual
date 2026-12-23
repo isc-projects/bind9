@@ -1,0 +1,7 @@
+{% include "_common/zones/template.db.j2.manual" %}
+
+nodata	TXT	"no address record here"
+
+; insecure delegation to ans3
+gslb	NS	ns.gslb
+ns.gslb	A	10.53.0.3
