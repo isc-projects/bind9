@@ -15,37 +15,34 @@ Tests for RRSIG Labels vs signer name label count validation.
 Zone hierarchy used by this module:
   .                              (ns1)  signed
   rrsig-labels-signer.           (ns2)  signed, NSEC
-    attacker.rrsig-labels-signer. (ans4) custom auth (crafted responses)
+    attacker.rrsig-labels-signer. (ans6) custom auth (crafted responses)
     unsigned.rrsig-labels-signer. (ns2)  insecure delegation (NSEC seed)
   ns9: recursive resolver, synth-from-dnssec defaults to yes
 """
 
 from dnssec_py.common import DNSSEC_PY_MARK
-from isctest.template import ANS4, NS2, zones
-from isctest.zone import PythonZoneKey, Zone, configure_root
+from isctest.template import ANS6, NS2, zones
+from isctest.zone import Zone, configure_root
 
 import isctest
 
-pytestmark = DNSSEC_PY_MARK
+PARENT = "rrsig-labels-signer."
+ZONE = f"attacker.{PARENT}"
+
+pytestmark = [isctest.mark.with_ecdsa_deterministic, DNSSEC_PY_MARK]
 
 
 def bootstrap():
     """
-    Set up the four-zone hierarchy and generate attacker key material.
-
-    Writes attacker_rrsig_labels_signer.pem to ans4/ so the custom server can read it
-    at startup.  Attaches a PythonZoneKey to the attacker Zone so that
-    parent.configure() derives the DS and passes it to dnssec-signzone.
+    Set up the four-zone hierarchy, the attacker zone signed for ans6.
     """
-    attacker = Zone("attacker.rrsig-labels-signer", ANS4)
-    attacker_key = PythonZoneKey.generate(attacker)
-    attacker_key.write_private_key_pem("ans4/attacker_rrsig_labels_signer.pem")
-    attacker.keys = [attacker_key]
+    attacker = Zone(ZONE, ANS6, signed=True)
+    attacker.configure(csk=True)
 
-    unsigned = Zone("unsigned.rrsig-labels-signer", NS2)
+    unsigned = Zone(f"unsigned.{PARENT}", NS2)
     unsigned.render()
 
-    parent = Zone("rrsig-labels-signer", NS2, signed=True)
+    parent = Zone(PARENT, NS2, signed=True)
     parent.delegations = [attacker, unsigned]
     parent.configure()
 
@@ -68,7 +65,7 @@ def test_rrsig_labels_underflow_rejected(ns9):
 
     This test FAILS on unfixed BIND (no DNS_R_SIGINVALID check).
     """
-    msg = isctest.query.create("www.attacker.rrsig-labels-signer", "A")
+    msg = isctest.query.create(f"www.{ZONE}", "A")
     res = isctest.query.udp(msg, ns9.ip)
     isctest.check.servfail(res)
 
@@ -109,16 +106,10 @@ def test_rrsig_labels_no_wildcard_cache_poison(ns9):
 
     This test FAILS on unfixed BIND (the victim is answered with 192.0.2.1).
     """
-    isctest.query.udp(
-        isctest.query.create("www.attacker.rrsig-labels-signer", "A"), ns9.ip
-    )
-    isctest.query.udp(
-        isctest.query.create("seed.unsigned.rrsig-labels-signer", "A"), ns9.ip
-    )
+    isctest.query.udp(isctest.query.create(f"www.{ZONE}", "A"), ns9.ip)
+    isctest.query.udp(isctest.query.create(f"seed.unsigned.{PARENT}", "A"), ns9.ip)
 
-    res = isctest.query.udp(
-        isctest.query.create("www.rrsig-labels-signer", "A"), ns9.ip
-    )
+    res = isctest.query.udp(isctest.query.create(f"www.{PARENT}", "A"), ns9.ip)
     assert not any(
         "192.0.2.1" in str(rr) for rr in res.answer
     ), f"cache poisoned: synth-from-dnssec served the forged wildcard:\n{res}"
