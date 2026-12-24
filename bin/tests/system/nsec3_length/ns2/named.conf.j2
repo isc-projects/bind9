@@ -1,4 +1,6 @@
-// NS5
+// NS2
+
+{% set ans1 = Nameserver("ans1") %}
 
 options {
 	{% include_indented "_common/options.conf.j2" %}
@@ -9,12 +11,10 @@ options {
 
 {% include "_common/controls.conf.j2" %}
 
-trust-anchors {
-	evil.test. static-key 257 3 13 "yh1W7zgrqOsAZdKAh597SI7F2ye4ReiLmBNsDg+TDLJQ+3C2fXfrsQyY MvA+hmzTQdKX24zlVlD3YAVA6+VmrQ==";
-};
+{% include "_common/trusted.conf.j2" %}
 
 zone "evil.test" {
 	type forward;
 	forward only;
-	forwarders { 10.53.0.7 port @PORT@; };
+	forwarders { @ans1.ip@ port @PORT@; };
 };
