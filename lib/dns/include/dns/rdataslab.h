@@ -88,7 +88,20 @@ struct dns_slabheader {
 
 	dns_slabheader_t *related;
 
-	struct cds_list_head headers_link;
+	union {
+		struct cds_list_head headers_link;
+
+		/*%
+		 * A cache header with the DNS_SLABHEADERATTR_SUBNET
+		 * attribute is not in the header list of its node.  It
+		 * knows its place in the address prefix tree of its
+		 * type instead.
+		 */
+		struct {
+			dns_iptree_node_t *ecsnode;
+			void		  *ecstree;
+		};
+	};
 
 	/*%
 	 * The database node objects containing this rdataset, if any.
@@ -140,6 +153,15 @@ enum {
 	DNS_SLABHEADERATTR_ZEROTTL = 1 << 10,
 	DNS_SLABHEADERATTR_CASEFULLYLOWER = 1 << 11,
 	DNS_SLABHEADERATTR_STALE_WINDOW = 1 << 12,
+	/*% The answer is valid for one client subnet only. */
+	DNS_SLABHEADERATTR_SUBNET = 1 << 13,
+	/*% The server said that the answer is valid for all client subnets. */
+	DNS_SLABHEADERATTR_ANYSUBNET = 1 << 14,
+	/*%
+	 * The answer came for a query that asked for an answer for no
+	 * client subnet, and it is for such queries only.
+	 */
+	DNS_SLABHEADERATTR_NOADDRESS = 1 << 15,
 };
 
 /* clang-format off : RemoveParentheses */

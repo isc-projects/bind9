@@ -1,0 +1,9 @@
+{% include "_common/zones/template.db.j2.manual" %}
+
+; QNAME minimization sends NS queries for the names between the apex and
+; the QNAME.  The wildcard records below ensure that, for the domains that
+; ans.py handles, these NS queries get NODATA answers and not NXDOMAIN
+; ones.  The handlers in ans.py answer all TXT queries sent by the
+; resolvers under test, so the zone data is never used for them.
+*.alias			TXT	"this record is never served; see comment above"
+*.scope			TXT	"this record is never served; see comment above"

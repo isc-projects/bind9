@@ -385,6 +385,10 @@ query_setup(ns_client_t *client, dns_rdatatype_t qtype);
 static isc_result_t
 query_lookup(query_ctx_t *qctx);
 
+static isc_result_t
+query_recurse(ns_client_t *client, dns_rdatatype_t qtype, dns_name_t *qname,
+	      bool usesubnet, bool resuming);
+
 static void
 fetch_callback(void *arg);
 
@@ -2451,8 +2455,10 @@ stale_refresh_aftermath(ns_client_t *client, isc_result_t result) {
 		dns_clientinfomethods_init(&cm, ns_client_sourceip);
 		dns_clientinfo_init(&ci, qctx.client, NULL,
 				    &qctx.client->edectx);
-		if (qctx.client->inner.haveecs) {
-			dns_clientinfo_setecs(&ci, &qctx.client->inner.ecs);
+
+		/* The stale RRset is that of the client subnet of the fetch. */
+		if (client->query.havesubnet) {
+			dns_clientinfo_setecs(&ci, &client->query.subnet);
 		}
 
 		CHECK(qctx_prepare_buffers(&qctx, &buffer));
@@ -2541,6 +2547,7 @@ fetch_and_forget(ns_client_t *client, dns_name_t *qname, dns_rdatatype_t qtype,
 	isc_nmhandle_t **handlep;
 	dns_fetch_t **fetchp;
 	isc_result_t result;
+	const dns_ecs_t *subnet = NULL;
 
 	result = recursionquotatype_attach_hard(client);
 	if (result != ISC_R_SUCCESS) {
@@ -2572,6 +2579,15 @@ fetch_and_forget(ns_client_t *client, dns_name_t *qname, dns_rdatatype_t qtype,
 		UNREACHABLE();
 	}
 
+	/*
+	 * The fetch refreshes what the last cache lookup found, so it
+	 * uses the client subnet of that lookup.  The RPZ lookups have
+	 * no client subnet.
+	 */
+	if (recursion_type != RECTYPE_RPZ && client->query.havesubnet) {
+		subnet = &client->query.subnet;
+	}
+
 	handlep = &client->query.recursions[recursion_type].handle;
 	fetchp = &client->query.recursions[recursion_type].fetch;
 
@@ -2579,7 +2595,7 @@ fetch_and_forget(ns_client_t *client, dns_name_t *qname, dns_rdatatype_t qtype,
 	maybe_init_fetch_counter(client);
 	result = dns_resolver_createfetch(
 		client->inner.view->resolver, qname, qtype, NULL, NULL, NULL,
-		peeraddr, client->message->id, options, 0, NULL,
+		peeraddr, client->message->id, subnet, options, 0, NULL,
 		client->query.qc, NULL, client->manager->loop, cb, client, NULL,
 		tmprdataset, NULL, fetchp);
 	if (result != ISC_R_SUCCESS) {
@@ -2923,8 +2939,8 @@ rpz_rrset_find(ns_client_t *client, dns_name_t *name, dns_rdatatype_t type,
 			    rpz_type == DNS_RPZ_TYPE_NSDNAME))
 		{
 			dns_name_copy(name, st->r_name);
-			result = ns_query_recurse(client, type, st->r_name,
-						  resuming);
+			result = query_recurse(client, type, st->r_name, false,
+					       resuming);
 			if (result == ISC_R_SUCCESS) {
 				st->state |= DNS_RPZ_RECURSING;
 				result = DNS_R_DELEGATION;
@@ -4508,6 +4524,44 @@ nxrrset:
 	return result;
 }
 
+/*
+ * The client subnet (RFC 7871) of a recursive lookup of 'name' and 'type'
+ * for this client.  Returns false when the lookup has none.
+ */
+static bool
+query_subnet(ns_client_t *client, const dns_name_t *name, dns_rdatatype_t type,
+	     dns_ecs_t *subnet) {
+	isc_netaddr_t netaddr;
+
+	isc_netaddr_fromsockaddr(&netaddr, &client->inner.peeraddr);
+	return dns_view_clientsubnet(
+		client->inner.view, name, type, &netaddr,
+		client->inner.ecsforward ? &client->inner.ecs : NULL, subnet);
+}
+
+void
+ns_query_setscope(ns_client_t *client, uint8_t scope) {
+	if (client->inner.ecsforward && scope != 0xff &&
+	    scope > client->inner.ecs.scope)
+	{
+		client->inner.ecs.scope = scope;
+	}
+}
+
+void
+ns_query_setecs(ns_client_t *client, dns_db_t *db, const dns_name_t *name,
+		dns_rdatatype_t type, dns_clientinfo_t *ci) {
+	dns_ecs_t subnet;
+
+	if (!dns_db_iscache(db)) {
+		if (client->inner.haveecs) {
+			dns_clientinfo_setecs(ci, &client->inner.ecs);
+		}
+	} else if (query_subnet(client, name, type, &subnet)) {
+		dns_clientinfo_setecs(ci, &subnet);
+	}
+}
+
 static isc_result_t
 redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 	  dns_fixedname_t *foundname, dns_db_t **dbp,
@@ -4547,7 +4601,6 @@ redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, client, NULL, &client->edectx);
-	dns_clientinfo_setecs(&ci, &client->inner.ecs);
 
 	if (client->inner.wantdnssec && *dbp != NULL && dns_db_iszone(*dbp) &&
 	    dns_db_issecure(*dbp))
@@ -4619,9 +4672,13 @@ redirect2(ns_client_t *client, dns_name_t *name, dns_rdataset_t *rdataset,
 	/*
 	 * Lookup the requested data in the redirect zone.
 	 */
+	ns_query_setecs(client, db, redirectname, qtype, &ci);
 	result = dns_db_findext(db, redirectname, version, qtype, 0,
 				client->inner.now, found, &cm, &ci, &trdataset,
 				NULL);
+	if (!is_zone) {
+		ns_query_setscope(client, ci.ecs.scope);
+	}
 	if (result == ISC_R_SUCCESS || result == DNS_R_NXRRSET ||
 	    result == DNS_R_NCACHENXRRSET)
 	{
@@ -5574,11 +5631,25 @@ query_lookup(query_ctx_t *qctx) {
 
 	CALL_HOOK(NS_QUERY_LOOKUP_BEGIN, qctx);
 
+	/*
+	 * Only a client in the 'ecs-forward' ACL can give the client
+	 * subnet for an answer that this server is not authoritative
+	 * for, with and without recursion (RFC 7871, section 7.5).
+	 */
+	if (!qctx->authoritative && qctx->client->inner.haveecs &&
+	    !qctx->client->inner.ecsforward && qctx->view->ecsconf)
+	{
+		ns_client_log(qctx->client, DNS_LOGCATEGORY_SECURITY,
+			      NS_LOGMODULE_QUERY, ISC_LOG_DEBUG(3),
+			      "client subnet option denied (ecs-forward did "
+			      "not match)");
+		dns_ede_add(&qctx->client->edectx, DNS_EDE_PROHIBITED, NULL);
+		QUERY_ERROR(qctx, DNS_R_REFUSED);
+		return ns_query_done(qctx);
+	}
+
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, qctx->client, NULL, &qctx->client->edectx);
-	if (qctx->client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &qctx->client->inner.ecs);
-	}
 
 	/*
 	 * We'll need some resources...
@@ -5634,6 +5705,24 @@ query_lookup(query_ctx_t *qctx) {
 
 	foundname = dns_fixedname_initname(&qctx->foundname);
 
+	/*
+	 * A fetch that refreshes what a cache lookup finds must use the
+	 * client subnet of that lookup, so keep the subnet.
+	 */
+	qctx->client->query.havesubnet = false;
+	if (dns_db_iscache(qctx->db)) {
+		ns_query_t *query = &qctx->client->query;
+
+		query->havesubnet = query_subnet(qctx->client, rpzqname,
+						 qctx->type, &query->subnet);
+		if (query->havesubnet) {
+			dns_clientinfo_setecs(&ci, &query->subnet);
+		}
+	} else {
+		ns_query_setecs(qctx->client, qctx->db, rpzqname, qctx->type,
+				&ci);
+	}
+
 	result = dns_db_findext(qctx->db, rpzqname, qctx->version, qctx->type,
 				dboptions, qctx->client->inner.now, foundname,
 				&cm, &ci, qctx->rdataset, qctx->sigrdataset);
@@ -5663,6 +5752,7 @@ query_lookup(query_ctx_t *qctx) {
 
 	if (!qctx->is_zone) {
 		dns_cache_updatestats(qctx->view->cache, result);
+		ns_query_setscope(qctx->client, ci.ecs.scope);
 	}
 
 	/*
@@ -6007,9 +6097,20 @@ release_recursionquota(ns_client_t *client) {
 isc_result_t
 ns_query_recurse(ns_client_t *client, dns_rdatatype_t qtype, dns_name_t *qname,
 		 bool resuming) {
+	return query_recurse(client, qtype, qname, true, resuming);
+}
+
+/*
+ * ns_query_recurse() with a choice: 'usesubnet' is false for a lookup
+ * that is not for the answer to the client, and so has no client subnet.
+ */
+static isc_result_t
+query_recurse(ns_client_t *client, dns_rdatatype_t qtype, dns_name_t *qname,
+	      bool usesubnet, bool resuming) {
 	isc_result_t result;
 	dns_rdataset_t *rdataset, *sigrdataset;
 	isc_sockaddr_t *peeraddr = NULL;
+	dns_ecs_t ecs, *subnet = NULL;
 
 	CTRACE(ISC_LOG_DEBUG(3), "ns_query_recurse");
 
@@ -6040,15 +6141,19 @@ ns_query_recurse(ns_client_t *client, dns_rdatatype_t qtype, dns_name_t *qname,
 		peeraddr = &client->inner.peeraddr;
 	}
 
+	if (usesubnet && query_subnet(client, qname, qtype, &ecs)) {
+		subnet = &ecs;
+	}
+
 	isc_nmhandle_attach(client->inner.handle,
 			    &HANDLE_RECTYPE_NORMAL(client));
 	maybe_init_fetch_counter(client);
 	result = dns_resolver_createfetch(
 		client->inner.view->resolver, qname, qtype, NULL, NULL, NULL,
-		peeraddr, client->message->id, client->query.fetchoptions, 0,
-		NULL, client->query.qc, NULL, client->manager->loop,
-		fetch_callback, client, &client->edectx, rdataset, sigrdataset,
-		&FETCH_RECTYPE_NORMAL(client));
+		peeraddr, client->message->id, subnet,
+		client->query.fetchoptions, 0, NULL, client->query.qc, NULL,
+		client->manager->loop, fetch_callback, client, &client->edectx,
+		rdataset, sigrdataset, &FETCH_RECTYPE_NORMAL(client));
 	if (result != ISC_R_SUCCESS) {
 		release_recursionquota(client);
 
@@ -6191,6 +6296,14 @@ query_resume(query_ctx_t *qctx) {
 		}
 		qctx->rdataset = MOVE_OWNERSHIP(qctx->fresp->rdataset);
 		qctx->sigrdataset = MOVE_OWNERSHIP(qctx->fresp->sigrdataset);
+
+		/*
+		 * An answer for no subnet has the scope 0, whatever the
+		 * server said: that is what the cache gives for it too.
+		 */
+		if (qctx->fresp->ecs.source != 0) {
+			ns_query_setscope(qctx->client, qctx->fresp->ecs.scope);
+		}
 	}
 	INSIST(qctx->rdataset != NULL);
 
@@ -7365,9 +7478,8 @@ query_respond_any(query_ctx_t *qctx) {
 
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, qctx->client, NULL, &qctx->client->edectx);
-	if (qctx->client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &qctx->client->inner.ecs);
-	}
+	ns_query_setecs(qctx->client, qctx->db, qctx_get_foundname(qctx),
+			dns_rdatatype_any, &ci);
 
 	result = dns_db_findnodeext(qctx->db, qctx_get_foundname(qctx), false,
 				    &cm, &ci, &node);
@@ -8469,9 +8581,7 @@ query_addds(query_ctx_t *qctx) {
 	foundname = dns_fixedname_initname(&foundfixed);
 	dns_clientinfomethods_init(&cm, ns_client_sourceip);
 	dns_clientinfo_init(&ci, client, NULL, &client->edectx);
-	if (client->inner.haveecs) {
-		dns_clientinfo_setecs(&ci, &client->inner.ecs);
-	}
+	ns_query_setecs(client, qctx->db, lookupname, dns_rdatatype_ds, &ci);
 
 	/*
 	 * Look for the DS record, which may or may not be present.
@@ -9419,7 +9529,7 @@ checksignames(dns_name_t *signer, dns_rdataset_t *sigrdataset) {
 static isc_result_t
 query_coveringnsec(query_ctx_t *qctx) {
 	dns_db_t *db = NULL;
-	dns_clientinfo_t ci;
+	dns_clientinfo_t ci, wildci;
 	dns_clientinfomethods_t cm;
 	dns_fixedname_t fixed;
 	dns_fixedname_t fnamespace;
@@ -9555,12 +9665,15 @@ query_coveringnsec(query_ctx_t *qctx) {
 	}
 
 	/*
-	 * Look up the no-wildcard proof.
+	 * Look up the no-wildcard proof.  An answer of the wildcard is
+	 * for a client subnet, as an answer of each other name is.
 	 */
 	dns_db_attach(qctx->db, &db);
+	dns_clientinfo_init(&wildci, qctx->client, NULL, &qctx->client->edectx);
+	ns_query_setecs(qctx->client, db, wild, qctx->type, &wildci);
 	result = dns_db_findext(db, wild, qctx->version, qctx->type,
 				dboptions | DNS_DBFIND_COVERINGNSEC,
-				qctx->client->inner.now, nowild, &cm, &ci,
+				qctx->client->inner.now, nowild, &cm, &wildci,
 				&rdataset, &sigrdataset);
 
 	if (rdataset.trust != dns_trust_secure ||
@@ -9619,10 +9732,12 @@ query_coveringnsec(query_ctx_t *qctx) {
 		}
 		break;
 	case ISC_R_SUCCESS: /* wild card match */
+		ns_query_setscope(qctx->client, wildci.ecs.scope);
 		(void)query_synthwildcard(qctx, &rdataset, &sigrdataset);
 		done = true;
 		goto cleanup;
 	case DNS_R_CNAME: /* wild card cname */
+		ns_query_setscope(qctx->client, wildci.ecs.scope);
 		(void)query_synthcnamewildcard(qctx, &rdataset, &sigrdataset);
 		done = true;
 		goto cleanup;

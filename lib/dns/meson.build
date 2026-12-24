@@ -113,6 +113,7 @@ dns_srcset.add(
         'hmac_link.c',
         'ipkeylist.c',
         'iptable.c',
+        'iptree.c',
         'journal.c',
         'kasp.c',
         'key.c',

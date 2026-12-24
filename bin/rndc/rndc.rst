@@ -239,12 +239,19 @@ Currently supported commands are:
    output file is moved to ".1", and so on. If ``number`` is specified, then
    the number of backup log files is limited to that number.
 
-.. option:: dumpdb [-all | -cache | -deleg | -zones | -adb | -deleg | -bad | -expired | -fail] [view ...]
+.. option:: dumpdb [-all | -cache | -ecscache | -deleg | -zones | -adb | -deleg | -bad | -expired | -fail] [view ...]
 
    This command dumps the server's caches (default) and/or zones to the
    dump file for the specified views. If no view is specified, all views
    are dumped.  (See the ``dump-file`` option in the BIND 9 Administrator
    Reference Manual.)
+
+   With ``-ecscache``, and with ``-all``, the cache dump of a view that
+   uses client subnets (see the ``ecs-zones`` and ``ecs-forward``
+   options) also has the answers that are valid for one client subnet
+   only. Each of them is a comment with the address prefix of the subnet
+   at the end of the line. Each record of such a dump has its owner
+   name.
 
 .. option:: fetchlimit [view]
 

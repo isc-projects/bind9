@@ -61,6 +61,18 @@ dns_nsec_typepresent(dns_rdata_t *nsec, dns_rdatatype_t type);
  *\li	'nsec' points to a valid rdataset of type NSEC
  */
 
+bool
+dns_nsec_typeinmap(const unsigned char *typemapbits, size_t typemaplen,
+		   dns_rdatatype_t type, bool checkany);
+/*%<
+ * Determine if a type is marked as present in a type bitmap in the
+ * format of the NSEC and NSEC3 rdata.  If 'checkany' is true, a bitmap
+ * with the bit for type ANY set matches every type.
+ *
+ * Requires:
+ *\li	'typemapbits' points to 'typemaplen' octets of a valid type bitmap
+ */
+
 isc_result_t
 dns_nsec_nseconly(dns_db_t *db, dns_dbversion_t *version, dns_diff_t *diff,
 		  bool *answer);

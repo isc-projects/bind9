@@ -2242,6 +2242,107 @@ static cfg_tuplefielddef_t prefetch_fields[] = {
 static cfg_type_t cfg_type_prefetch = { "prefetch",	 cfg_parse_tuple,
 					cfg_print_tuple, cfg_doc_tuple,
 					&cfg_rep_tuple,	 prefetch_fields };
+
+/*
+ * EDNS Client Subnet.
+ */
+
+/*% The source prefix lengths for IPv4 and for IPv6. */
+static cfg_tuplefielddef_t ecsbits_fields[] = {
+	{ "bits4", &cfg_type_uint32, 0 },
+	{ "bits6", &cfg_type_uint32, 0 },
+	{ NULL, NULL, 0 }
+};
+
+static cfg_type_t cfg_type_ecsbits = { "ecsbits",	cfg_parse_tuple,
+				       cfg_print_tuple, cfg_doc_tuple,
+				       &cfg_rep_tuple,	ecsbits_fields };
+
+static keyword_type_t bits4_kw = { "bits-v4", &cfg_type_uint32 };
+static cfg_type_t cfg_type_optional_bits4 = {
+	"optional_bits_v4",    parse_optional_keyvalue, print_keyvalue,
+	doc_optional_keyvalue, &cfg_rep_uint32,		&bits4_kw
+};
+
+static keyword_type_t bits6_kw = { "bits-v6", &cfg_type_uint32 };
+static cfg_type_t cfg_type_optional_bits6 = {
+	"optional_bits_v6",    parse_optional_keyvalue, print_keyvalue,
+	doc_optional_keyvalue, &cfg_rep_uint32,		&bits6_kw
+};
+
+/*% A domain name after '!': the domain is taken out of the list. */
+static cfg_tuplefielddef_t negname_fields[] = {
+	{ "negname", &cfg_type_astring, 0 }, { NULL, NULL, 0 }
+};
+
+static void
+print_negname(cfg_printer_t *pctx, const cfg_obj_t *obj) {
+	cfg_print_cstr(pctx, "!");
+	cfg_print_tuple(pctx, obj);
+}
+
+static cfg_type_t cfg_type_negname = { "negname",      cfg_parse_tuple,
+				       print_negname,  NULL,
+				       &cfg_rep_tuple, negname_fields };
+
+/*% A domain name, or '!' and a domain name. */
+static isc_result_t
+parse_ecsdomain(cfg_parser_t *pctx, const cfg_type_t *type, cfg_obj_t **ret) {
+	isc_result_t result;
+
+	UNUSED(type);
+
+	CHECK(cfg_peektoken(pctx, CFG_LEXOPT_QSTRING));
+	if (pctx->token.type == isc_tokentype_string ||
+	    pctx->token.type == isc_tokentype_qstring)
+	{
+		return cfg_parse_astring(pctx, NULL, ret);
+	}
+	if (pctx->token.type == isc_tokentype_special &&
+	    pctx->token.value.as_char == '!')
+	{
+		CHECK(cfg_gettoken(pctx, 0)); /* read "!" */
+		return cfg_parse_obj(pctx, &cfg_type_negname, ret);
+	}
+
+	cfg_parser_error(pctx, CFG_LOG_NEAR, "expected a domain name");
+	result = ISC_R_UNEXPECTEDTOKEN;
+
+cleanup:
+	return result;
+}
+
+static void
+doc_ecsdomain(cfg_printer_t *pctx, const cfg_type_t *type) {
+	UNUSED(type);
+
+	cfg_print_cstr(pctx, "[ ! ] <domain_name>");
+}
+
+static cfg_type_t cfg_type_ecsdomain = {
+	"ecs_domain_name", parse_ecsdomain, NULL, doc_ecsdomain, NULL, NULL
+};
+
+static cfg_tuplefielddef_t ecszoneelt_fields[] = {
+	{ "name", &cfg_type_ecsdomain, 0 },
+	{ "bits4", &cfg_type_optional_bits4, 0 },
+	{ "bits6", &cfg_type_optional_bits6, 0 },
+	{ NULL, NULL, 0 }
+};
+
+static cfg_type_t cfg_type_ecszoneelt = { "ecszoneelt",	   cfg_parse_tuple,
+					  cfg_print_tuple, cfg_doc_tuple,
+					  &cfg_rep_tuple,  ecszoneelt_fields };
+
+/*%
+ * The domains whose servers get the client subnet option.
+ */
+static cfg_type_t cfg_type_ecszones = { "ecszones",
+					cfg_parse_bracketed_list,
+					cfg_print_bracketed_list,
+					cfg_doc_bracketed_list,
+					&cfg_rep_list,
+					&cfg_type_ecszoneelt };
 /*
  * DNS64.
  */
@@ -2402,6 +2503,11 @@ static cfg_clausedef_t view_clauses[] = {
 	  NULL },
 #endif /* HAVE_DNSTAP */
 	{ CFG_CLAUSE_DUAL_STACK_SERVERS, &cfg_type_nameportiplist, 0, NULL },
+	{ CFG_CLAUSE_ECS_BITS, &cfg_type_ecsbits, 0, NULL },
+	{ CFG_CLAUSE_ECS_FORWARD, &cfg_type_bracketed_aml, 0, NULL },
+	{ CFG_CLAUSE_ECS_PRIVACY, &cfg_type_boolean, 0, NULL },
+	{ CFG_CLAUSE_ECS_TYPES, &cfg_type_rrtypelist, 0, NULL },
+	{ CFG_CLAUSE_ECS_ZONES, &cfg_type_ecszones, 0, NULL },
 	{ CFG_CLAUSE_EDNS_UDP_SIZE, &cfg_type_uint32, 0, NULL },
 	{ CFG_CLAUSE_EMPTY_CONTACT, &cfg_type_astring, 0, NULL },
 	{ CFG_CLAUSE_EMPTY_SERVER, &cfg_type_astring, 0, NULL },
@@ -3035,9 +3141,11 @@ static cfg_type_t cfg_type_keystore = { "key-store",	 cfg_parse_tuple,
  */
 static cfg_clausedef_t server_clauses[] = {
 	{ CFG_CLAUSE_BOGUS, &cfg_type_boolean, 0, NULL },
+	{ CFG_CLAUSE_ECS, &cfg_type_boolean, 0, NULL },
 	{ CFG_CLAUSE_EDNS, &cfg_type_boolean, 0, NULL },
 	{ CFG_CLAUSE_EDNS_UDP_SIZE, &cfg_type_uint32, 0, NULL },
 	{ CFG_CLAUSE_EDNS_VERSION, &cfg_type_uint32, 0, NULL },
+	{ CFG_CLAUSE_IGNORE_ECS_OPT, &cfg_type_boolean, 0, NULL },
 	{ CFG_CLAUSE_KEYS, &cfg_type_server_key_kludge, 0, NULL },
 	{ CFG_CLAUSE_MAX_UDP_SIZE, &cfg_type_uint32, 0, NULL },
 	{ CFG_CLAUSE_NOTIFY_SOURCE, &cfg_type_sockaddr4wild, 0, NULL },

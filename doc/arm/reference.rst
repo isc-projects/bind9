@@ -3595,6 +3595,11 @@ system.
    specified number of types will temporarily succeed, so that the query can
    be answered. However, the newly added RRset will immediately be purged.
 
+   The answers that a cache keeps for the clients of one network only
+   (see :ref:`client_subnet`) count as two types for each RR type that
+   has such answers: the type and its signatures. When the name is
+   full, a new type replaces older types of both kinds.
+
    Certain high-priority types, including SOA, CNAME, DNSKEY, and their
    corresponding signatures, are always cached. If :any:`max-types-per-name`
    is set to a very low value, then it may be ignored to allow high-priority
@@ -5614,6 +5619,147 @@ zone; there are no delegations.
 If both a redirect zone and a redirect namespace are configured, the
 :any:`redirect zone <type redirect>` is tried first.
 
+.. _client_subnet:
+
+EDNS Client Subnet
+^^^^^^^^^^^^^^^^^^
+
+With the EDNS Client Subnet option (ECS, :rfc:`7871`), a resolver tells
+an authoritative server from which network a query comes. The option
+holds a prefix of the address of the client, not the full address. The
+authoritative server can choose its answer by that network, for example
+to send a client to a content server that is near to it, and it returns
+the option with a scope: the length of the address prefix for which the
+answer is valid. The resolver caches the answer for the clients in that
+prefix only, and asks again for a client from another network.
+
+The option gives a part of the address of each client to servers that
+the operator of the resolver does not control, and the cache keeps one
+answer for each network instead of one answer for each name. For these
+reasons :iscman:`named` uses the option only for the domains listed in
+:any:`ecs-zones`. While that list is empty, which is the default,
+:iscman:`named` sends no address prefix. It then also ignores the ECS
+option of a query, unless :any:`ecs-forward` is set.
+
+.. namedconf:statement:: ecs-zones
+   :tags: query
+   :short: Lists the domains whose name servers get the address prefix of the client.
+
+   Each element is a domain name, and it applies to all names at and
+   below that name. A ``!`` in front of the name excludes that part of
+   the tree. For each query, the element with the longest match is the
+   one that counts. There are no entries by default.
+
+   An element can end with ``bits-v4`` and ``bits-v6``, the lengths of
+   the address prefix that is sent for IPv4 and IPv6 clients. They
+   cannot be longer than the lengths in :any:`ecs-bits`, which are also
+   the default, and a domain cannot have a longer prefix than a listed
+   domain above it; :iscman:`named` reduces a value that is too long.
+
+   In this example, the servers of ``example.com`` get 20 bits of an
+   IPv4 address and the default 56 bits of an IPv6 address; the servers
+   of ``example.org`` get 22 and 48 bits, but no ECS option is used for
+   names at or below ``excluded.example.org``; and the servers of
+   ``example.net`` get the default 24 and 56 bits:
+
+   ::
+
+      ecs-zones {
+          example.com bits-v4 20;
+          example.org bits-v4 22 bits-v6 48;
+          ! excluded.example.org;
+          example.net;
+      };
+
+   An authoritative server gets the option only when both the name in
+   the query and the zone for which that server is asked are in the
+   list; the zone is the one at the delegation that :iscman:`named`
+   followed. List the zone, ``example.com``, and not a name inside it,
+   such as ``www.example.com``: with the latter, the zone itself does
+   not match and no option is sent. An excluded name does not need to be
+   a zone. A forwarder gets the option for each name in the list.
+
+   A response without an ECS option gives an answer for all clients.
+   When a query has a client subnet, :iscman:`named` accepts such a
+   response over UDP only with a valid DNS cookie or a signature;
+   otherwise it sends the query again over TCP. This applies to each
+   server that is asked for that query, also to one that got no ECS
+   option.
+
+   The list is checked again for each name of a CNAME chain. To use the
+   ECS option for the target of a CNAME record as well, list the domain
+   of the target.
+
+   The servers of the root zone, of top-level domains and of the
+   reverse tree give the same answer to each client;
+   :iscman:`named-checkconf` warns when one of them is listed.
+
+.. namedconf:statement:: ecs-bits
+   :tags: query
+   :short: Sets the default lengths of the address prefix in an EDNS Client Subnet option.
+
+   The two values are the numbers of leading bits of an IPv4 and of an
+   IPv6 client address that :iscman:`named` sends in an ECS option. The
+   default is ``24 56``, which are also the longest lengths permitted;
+   :iscman:`named` reduces a longer value and logs a warning. A shorter
+   length can be set for a domain in :any:`ecs-zones`.
+
+.. namedconf:statement:: ecs-types
+   :tags: query
+   :short: Lists the record types that are resolved with the EDNS Client Subnet option.
+
+   Only a query for one of these types, and for a name in
+   :any:`ecs-zones`, is sent with an ECS option and cached for one
+   network. The default is ``ANY``, which stands for all types.
+
+   Some types are never resolved with the option, also when they are
+   listed: NS and SOA, the DNSSEC types DS, DNSKEY, NSEC, NSEC3,
+   NSEC3PARAM and RRSIG, and queries for type ANY. Their answers are
+   the same for each client. CNAME and DNAME are always resolved with
+   the option, because such a record can be the answer to a query for
+   each other type.
+
+.. namedconf:statement:: ecs-forward
+   :tags: query
+   :short: Specifies the clients whose own EDNS Client Subnet option is used.
+
+   A query from a client can have an ECS option of its own, for example
+   when the client is a forwarder that has clients itself. For a client
+   that matches this address match list, :iscman:`named` resolves the
+   query for the address prefix in that option and not for the address
+   of the client. The prefix is cut to the length that :any:`ecs-zones`
+   and :any:`ecs-bits` permit. The response has the ECS option with the
+   scope of the answer; for an answer that follows CNAME records, that
+   is the longest scope of its parts. By default no client matches.
+
+   A query with an address prefix in its ECS option from a client that
+   does not match the list is answered with REFUSED and Extended DNS
+   Error code 18 (Prohibited), with and without recursion. This does not
+   apply to an answer from a zone that this server is authoritative for.
+
+   An ECS option with a prefix length of 0 is a request not to use the
+   address of the client. Each client can send it. :iscman:`named` then
+   resolves the query without an address, and it passes the request on:
+   the servers that get an ECS option for the query get one without an
+   address, and so do the forwarders, also for a name that is not in
+   :any:`ecs-zones`. The cache keeps the answer to such a query for the
+   clients that make the same request. The response has the scope 0.
+
+   When neither this statement nor :any:`ecs-zones` is set, an ECS
+   option in a query is not used and no query is refused because of it.
+   The other statements in this section then have no effect.
+
+.. namedconf:statement:: ecs-privacy
+   :tags: query
+   :short: Controls whether the address prefix of a client is sent when the client did not ask for it.
+
+   If ``yes``, :iscman:`named` does not derive an address prefix from
+   the address of a client: for a query without an ECS option, the
+   servers and forwarders that get an ECS option get one without an
+   address. Only a client permitted by :any:`ecs-forward` can then have
+   its query resolved for an address prefix, the one in its own ECS
+   option. The default is ``no``.
+
 ``server`` Block Grammar
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .. namedconf:statement:: server
@@ -5643,6 +5789,15 @@ any top-level :namedconf:ref:`server` statements are used as defaults.
    as bogus prevents further queries to it. The default value of
    :any:`bogus` is ``no``.
 
+.. namedconf:statement:: ecs
+   :tags: server
+   :short: Controls whether the EDNS Client Subnet option is sent to the remote server.
+
+   If ``no``, :iscman:`named` never sends an ECS option to the remote
+   server. The default is ``yes``, with which the server gets the
+   option for the names that :any:`ecs-zones` selects; see
+   :ref:`client_subnet`.
+
 .. namedconf:statement:: edns
    :tags: server
    :short: Controls the use of the EDNS0 (:rfc:`2671`) feature.
@@ -5664,6 +5819,16 @@ any top-level :namedconf:ref:`server` statements are used as defaults.
    given EDNS version or higher; it should be set to the highest version
    the remote server is known to support. Valid values are 0 to 255. This
    option is not needed until higher EDNS versions than 0 are in use.
+
+.. namedconf:statement:: ignore-ecs-opt
+   :tags: server
+   :short: Controls whether an EDNS Client Subnet option that was not asked for is accepted from the remote server.
+
+   When :any:`ecs-zones` or :any:`ecs-forward` is set, :iscman:`named`
+   does not accept a response with an ECS option to a query that had
+   none, and tries the next server. If ``yes``, such a response from the
+   remote server is accepted and its ECS option is ignored. The default
+   is ``no``.
 
 .. namedconf:statement:: padding
    :tags: server
@@ -8589,6 +8754,12 @@ Resolver Statistics Counters
 
 ``Priming``
     This indicates the number of priming fetches performed by the resolver.
+
+``ECSOut``
+    This indicates the number of EDNS Client Subnet options sent.
+
+``ECSIn``
+    This indicates the number of EDNS Client Subnet options received.
 
 .. _resolver_rtt_stats:
 

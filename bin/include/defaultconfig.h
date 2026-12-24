@@ -31,6 +31,10 @@ options {\n\
 #	directory <none>\n\
 	dnssec-policy \"none\";\n\
 	dump-file \"named_dump.db\";\n\
+	ecs-bits 24 56;\n\
+#	ecs-forward {none;};\n\
+	ecs-privacy no;\n\
+	ecs-types ANY;\n\
 	edns-udp-size 1232;\n"
 #if defined(HAVE_GEOIP2)
 					    "\

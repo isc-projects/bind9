@@ -575,6 +575,18 @@ dns_db_transfernode(dns_db_t *db, dns_dbnode_t **sourcep,
 	*sourcep = NULL;
 }
 
+isc_result_t
+dns_db_flushnode(dns_db_t *db, dns_dbnode_t *node) {
+	REQUIRE(DNS_DB_VALID(db));
+	REQUIRE((db->attributes & DNS_DBATTR_CACHE) != 0);
+	REQUIRE(node != NULL);
+
+	if (db->methods->flushnode != NULL) {
+		return (db->methods->flushnode)(db, node);
+	}
+	return ISC_R_NOTIMPLEMENTED;
+}
+
 /***
  *** DB Iterator Creation
  ***/
@@ -619,6 +631,35 @@ dns__db_findrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 	return (db->methods->findrdataset)(db, node, version, type, covers, now,
 					   rdataset,
 					   sigrdataset DNS__DB_FLARG_PASS);
+}
+
+isc_result_t
+dns__db_findrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			dns_dbversion_t *version, dns_rdatatype_t type,
+			dns_rdatatype_t covers, isc_stdtime_t now,
+			dns_clientinfomethods_t *methods,
+			dns_clientinfo_t *clientinfo, dns_rdataset_t *rdataset,
+			dns_rdataset_t *sigrdataset DNS__DB_FLARG) {
+	REQUIRE(DNS_DB_VALID(db));
+
+	if (db->methods->findrdatasetext == NULL) {
+		return dns__db_findrdataset(db, node, version, type, covers,
+					    now, rdataset,
+					    sigrdataset DNS__DB_FLARG_PASS);
+	}
+
+	REQUIRE(node != NULL);
+	REQUIRE(DNS_RDATASET_VALID(rdataset));
+	REQUIRE(!dns_rdataset_isassociated(rdataset));
+	REQUIRE(covers == dns_rdatatype_none || dns_rdatatype_issig(type));
+	REQUIRE(type != dns_rdatatype_any);
+	REQUIRE(sigrdataset == NULL ||
+		(DNS_RDATASET_VALID(sigrdataset) &&
+		 !dns_rdataset_isassociated(sigrdataset)));
+
+	return (db->methods->findrdatasetext)(
+		db, node, version, type, covers, now, methods, clientinfo,
+		rdataset, sigrdataset DNS__DB_FLARG_PASS);
 }
 
 isc_result_t
@@ -669,6 +710,39 @@ dns__db_addrdataset(dns_db_t *db, dns_dbnode_t *node, dns_dbversion_t *version,
 }
 
 isc_result_t
+dns__db_addrdatasetext(dns_db_t *db, dns_dbnode_t *node,
+		       dns_dbversion_t *version, isc_stdtime_t now,
+		       dns_rdataset_t *rdataset, unsigned int options,
+		       dns_clientinfomethods_t *methods,
+		       dns_clientinfo_t *clientinfo,
+		       dns_rdataset_t *addedrdataset DNS__DB_FLARG) {
+	REQUIRE(DNS_DB_VALID(db));
+
+	if (db->methods->addrdatasetext == NULL) {
+		return dns__db_addrdataset(db, node, version, now, rdataset,
+					   options,
+					   addedrdataset DNS__DB_FLARG_PASS);
+	}
+
+	REQUIRE(node != NULL);
+	REQUIRE(((db->attributes & DNS_DBATTR_CACHE) == 0 && version != NULL) ||
+		((db->attributes & DNS_DBATTR_CACHE) != 0 && version == NULL &&
+		 (options & DNS_DBADD_MERGE) == 0));
+	REQUIRE((options & DNS_DBADD_EXACT) == 0 ||
+		(options & DNS_DBADD_MERGE) != 0);
+	REQUIRE(DNS_RDATASET_VALID(rdataset));
+	REQUIRE(dns_rdataset_isassociated(rdataset));
+	REQUIRE(rdataset->rdclass == db->rdclass);
+	REQUIRE(addedrdataset == NULL ||
+		(DNS_RDATASET_VALID(addedrdataset) &&
+		 !dns_rdataset_isassociated(addedrdataset)));
+
+	return (db->methods->addrdatasetext)(db, node, version, now, rdataset,
+					     options, methods, clientinfo,
+					     addedrdataset DNS__DB_FLARG_PASS);
+}
+
+isc_result_t
 dns__db_subtractrdataset(dns_db_t *db, dns_dbnode_t *node,
 			 dns_dbversion_t *version, dns_rdataset_t *rdataset,
 			 unsigned int options,
@@ -715,6 +789,28 @@ dns__db_deleterdataset(dns_db_t *db, dns_dbnode_t *node,
 						     covers DNS__DB_FLARG_PASS);
 	}
 	return ISC_R_NOTIMPLEMENTED;
+}
+
+isc_result_t
+dns__db_deleterdatasetext(dns_db_t *db, dns_dbnode_t *node,
+			  dns_dbversion_t *version, dns_rdatatype_t type,
+			  dns_rdatatype_t covers,
+			  dns_clientinfomethods_t *methods,
+			  dns_clientinfo_t *clientinfo DNS__DB_FLARG) {
+	REQUIRE(DNS_DB_VALID(db));
+
+	if (db->methods->deleterdatasetext == NULL) {
+		return dns__db_deleterdataset(db, node, version, type,
+					      covers DNS__DB_FLARG_PASS);
+	}
+
+	REQUIRE(node != NULL);
+	REQUIRE(((db->attributes & DNS_DBATTR_CACHE) == 0 && version != NULL) ||
+		((db->attributes & DNS_DBATTR_CACHE) != 0 && version == NULL));
+
+	return (db->methods->deleterdatasetext)(db, node, version, type, covers,
+						methods,
+						clientinfo DNS__DB_FLARG_PASS);
 }
 
 isc_result_t

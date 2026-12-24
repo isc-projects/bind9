@@ -40,6 +40,7 @@
 #include <dns/dlz.h>
 #include <dns/dns64.h>
 #include <dns/dnssec.h>
+#include <dns/ecs.h>
 #include <dns/forward.h>
 #include <dns/keytable.h>
 #include <dns/keyvalues.h>
@@ -127,6 +128,8 @@ dns_view_create(isc_mem_t *mctx, dns_dispatchmgr_t *dispatchmgr,
 		.staleanswerttl = 1,
 		.staleanswersok = dns_stale_answer_conf,
 		.sendcookie = true,
+		.ecsbits4 = ECS_MAX_V4_SCOPE,
+		.ecsbits6 = ECS_MAX_V6_SCOPE,
 		.synthfromdnssec = true,
 		.trust_anchor_telemetry = true,
 		.root_key_sentinel = true,
@@ -172,6 +175,9 @@ dns_view_create(isc_mem_t *mctx, dns_dispatchmgr_t *dispatchmgr,
 	dns_peerlist_new(view->mctx, &view->peers);
 
 	dns_aclenv_create(view->mctx, &view->aclenv);
+
+	dns_ecszones_create(view->mctx, &view->ecszones);
+	isc_buffer_allocate(view->mctx, &view->ecstypes, 256);
 
 	view->magic = DNS_VIEW_MAGIC;
 	*viewp = view;
@@ -292,6 +298,15 @@ destroy(dns_view_t *view) {
 	}
 	if (view->upfwdacl != NULL) {
 		dns_acl_detach(&view->upfwdacl);
+	}
+	if (view->ecsforward != NULL) {
+		dns_acl_detach(&view->ecsforward);
+	}
+	if (view->ecszones != NULL) {
+		dns_ecszones_free(&view->ecszones);
+	}
+	if (view->ecstypes != NULL) {
+		isc_buffer_free(&view->ecstypes);
 	}
 	if (view->denyansweracl != NULL) {
 		dns_acl_detach(&view->denyansweracl);
@@ -2095,4 +2110,72 @@ dns_view_setmaxdelegationservers(dns_view_t *view, uint32_t max_servers) {
 	view->max_delegation_servers = max_servers;
 
 	return ISC_R_SUCCESS;
+}
+
+bool
+dns_view_clientsubnet(dns_view_t *view, const dns_name_t *name,
+		      dns_rdatatype_t type, const isc_netaddr_t *client,
+		      const dns_ecs_t *option, dns_ecs_t *subnet) {
+	REQUIRE(DNS_VIEW_VALID(view));
+	REQUIRE(client != NULL);
+	REQUIRE(client->family == AF_INET || client->family == AF_INET6);
+	REQUIRE(subnet != NULL);
+
+	const isc_netaddr_t *addr = client;
+	const unsigned char *from = NULL;
+	unsigned char *to = NULL;
+	uint8_t bits4 = view->ecsbits4;
+	uint8_t bits6 = view->ecsbits6;
+	uint8_t source;
+
+	dns_ecs_init(subnet);
+
+	/* Most views are not set to use client subnets at all. */
+	if (!view->ecsconf) {
+		return false;
+	}
+
+	if (dns_rdatatype_ismeta(type) || dns_rdatatype_issig(type) ||
+	    !dns_ecs_type_allowed(view->ecstypes, type) ||
+	    !dns_ecszones_name_allowed(view->ecszones, name, &bits4, &bits6))
+	{
+		/*
+		 * No server gets the subnet of this query.  The request
+		 * of a client for an answer for no subnet stays in
+		 * effect: a forwarder must see it.
+		 */
+		if (option == NULL || option->source != 0) {
+			return false;
+		}
+		source = 0;
+	} else if (option != NULL) {
+		addr = &option->addr;
+		source = option->source;
+	} else if (view->ecsprivacy) {
+		source = 0;
+	} else {
+		source = (client->family == AF_INET) ? 32 : 128;
+	}
+
+	if (source != 0) {
+		INSIST(addr->family == AF_INET || addr->family == AF_INET6);
+		source = ISC_MIN(source,
+				 (addr->family == AF_INET) ? bits4 : bits6);
+	}
+	if (source == 0) {
+		dns_ecs_setnoaddress(subnet);
+		return true;
+	}
+
+	/* The address bits after the prefix stay 0. */
+	from = (const unsigned char *)&addr->type;
+	to = (unsigned char *)&subnet->addr.type;
+	memmove(to, from, source / 8);
+	if ((source % 8) != 0) {
+		to[source / 8] = from[source / 8] & (0xff << (8 - source % 8));
+	}
+	subnet->addr.family = addr->family;
+	subnet->source = source;
+
+	return true;
 }

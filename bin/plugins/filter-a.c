@@ -30,6 +30,7 @@
 #include <isc/util.h>
 
 #include <dns/acl.h>
+#include <dns/clientinfo.h>
 #include <dns/db.h>
 #include <dns/enumtype.h>
 #include <dns/message.h>
@@ -703,22 +704,41 @@ filter_respond_begin(void *arg, void *cbdata, isc_result_t *resp) {
 	if (qctx->qtype == dns_rdatatype_a) {
 		dns_fixedname_t tfoundname;
 		dns_rdataset_t *trdataset;
+		dns_clientinfomethods_t cm;
+		dns_clientinfo_t ci;
 
 		if (dns_name_empty(dns_fixedname_name(&qctx->foundname))) {
 			return NS_HOOK_CONTINUE;
 		}
 
+		/*
+		 * The cache can have another answer for each client
+		 * subnet (RFC 7871): look for the one that this client
+		 * gets.
+		 */
+		dns_clientinfomethods_init(&cm, ns_client_sourceip);
+		dns_clientinfo_init(&ci, qctx->client, NULL, NULL);
+		ns_query_setecs(qctx->client, qctx->db,
+				dns_fixedname_name(&qctx->foundname),
+				dns_rdatatype_aaaa, &ci);
+
 		trdataset = ns_client_newrdataset(qctx->client);
 		/* Preserve the trust-agnostic node lookup used previously. */
-		result = dns_db_find(
+		result = dns_db_findext(
 			qctx->db, dns_fixedname_name(&qctx->foundname),
 			qctx->version, dns_rdatatype_aaaa,
 			DNS_DBFIND_GLUEOK | DNS_DBFIND_ADDITIONALOK |
 				DNS_DBFIND_PENDINGOK,
 			qctx->client->inner.now,
-			dns_fixedname_initname(&tfoundname), trdataset, NULL);
+			dns_fixedname_initname(&tfoundname), &cm, &ci,
+			trdataset, NULL);
 		dns_rdataset_cleanup(trdataset);
 		ns_client_putrdataset(qctx->client, &trdataset);
+
+		/* The response now depends on this lookup too. */
+		if (!qctx->is_zone) {
+			ns_query_setscope(qctx->client, ci.ecs.scope);
+		}
 
 		/*
 		 * We found an A. If we also found an AAAA, then the A

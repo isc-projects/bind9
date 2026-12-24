@@ -2399,6 +2399,19 @@ ns_client_request_continue(void *arg) {
 		      ra_reasons[ra_refusal_reason]);
 
 	/*
+	 * Each client can ask for no client subnet.  The 'ecs-forward'
+	 * ACL has the clients that can give one.  A view without a client
+	 * subnet configuration does not use the option.
+	 */
+	if (client->inner.haveecs && client->inner.view->ecsconf) {
+		client->inner.ecsforward =
+			client->inner.ecs.source == 0 ||
+			ns_client_checkaclsilent(client, NULL,
+						 client->inner.view->ecsforward,
+						 false) == ISC_R_SUCCESS;
+	}
+
+	/*
 	 * Adjust maximum UDP response size for this client.
 	 */
 	if (client->inner.udpsize > 512) {

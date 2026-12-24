@@ -129,6 +129,11 @@ options {
 	dnstap-version ( <quoted_string> | none ); // optional (only available if configured)
 	dual-stack-servers [ port <integer> ] { ( <quoted_string> [ port <integer> ] | <ipv4_address> [ port <integer> ] | <ipv6_address> [ port <integer> ] ); ... };
 	dump-file <quoted_string>;
+	ecs-bits <integer> <integer>;
+	ecs-forward { <address_match_element>; ... };
+	ecs-privacy <boolean>;
+	ecs-types <rrtypelist>;
+	ecs-zones { [ ! ] <domain_name> [ bits-v4 <integer> ] [ bits-v6 <integer> ]; ... };
 	edns-udp-size <integer>;
 	empty-contact <string>;
 	empty-server <string>;
@@ -338,9 +343,11 @@ remote-servers <string> [ port <integer> ] [ source ( <ipv4_address> | * ) ] [ s
 
 server <netprefix> {
 	bogus <boolean>;
+	ecs <boolean>;
 	edns <boolean>;
 	edns-udp-size <integer>;
 	edns-version <integer>;
+	ignore-ecs-opt <boolean>;
 	keys <server_key>;
 	max-udp-size <integer>;
 	notify-source ( <ipv4_address> | * );
@@ -536,6 +543,11 @@ view <string> [ <class> ] {
 	dnstap { ( all | auth | client | forwarder | resolver | update ) [ ( query | response ) ]; ... }; // optional (only available if configured)
 	dual-stack-servers [ port <integer> ] { ( <quoted_string> [ port <integer> ] | <ipv4_address> [ port <integer> ] | <ipv6_address> [ port <integer> ] ); ... };
 	dyndb <string> <quoted_string> { <unspecified-text> }; // may occur multiple times
+	ecs-bits <integer> <integer>;
+	ecs-forward { <address_match_element>; ... };
+	ecs-privacy <boolean>;
+	ecs-types <rrtypelist>;
+	ecs-zones { [ ! ] <domain_name> [ bits-v4 <integer> ] [ bits-v6 <integer> ]; ... };
 	edns-udp-size <integer>;
 	empty-contact <string>;
 	empty-server <string>;
@@ -662,9 +674,11 @@ view <string> [ <class> ] {
 	serial-update-method ( date | increment | unixtime );
 	server <netprefix> {
 		bogus <boolean>;
+		ecs <boolean>;
 		edns <boolean>;
 		edns-udp-size <integer>;
 		edns-version <integer>;
+		ignore-ecs-opt <boolean>;
 		keys <server_key>;
 		max-udp-size <integer>;
 		notify-source ( <ipv4_address> | * );

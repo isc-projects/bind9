@@ -121,7 +121,7 @@ ISC_LOOP_TEST_IMPL(rrsig_formerr) {
 
 	result = dns_resolver_createfetch(
 		resolver, dns_rootname, dns_rdatatype_rrsig, NULL, NULL, NULL,
-		NULL, 0, 0, 0, NULL, NULL, NULL, isc_loop(),
+		NULL, 0, NULL, 0, 0, NULL, NULL, NULL, isc_loop(),
 		unexpected_fetch_done, NULL, NULL, &rdataset, NULL, &fetch);
 	assert_int_equal(result, DNS_R_FORMERR);
 	assert_null(fetch);
@@ -148,7 +148,7 @@ ISC_LOOP_TEST_IMPL(metatype_refused) {
 		dns_fetch_t *fetch = NULL;
 		isc_result_t result = dns_resolver_createfetch(
 			resolver, dns_rootname, types[i], NULL, NULL, NULL,
-			NULL, 0, 0, 0, NULL, NULL, NULL, isc_loop(),
+			NULL, 0, NULL, 0, 0, NULL, NULL, NULL, isc_loop(),
 			unexpected_fetch_done, NULL, NULL, &rdataset, NULL,
 			&fetch);
 		assert_int_equal(result, DNS_R_REFUSED);

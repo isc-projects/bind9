@@ -75,3 +75,23 @@ def test_checkconf_dnstap_bad(conf):
 @pytest.mark.parametrize("conf", dnstap_confs("dnstap-good-*.conf"))
 def test_checkconf_dnstap_good(conf):
     isctest.run.cmd([os.environ["CHECKCONF"], conf])
+
+
+def test_checkconf_ecs_warnings():
+    """
+    named reduces a client subnet prefix length that is too long, and it
+    accepts a domain in 'ecs-zones' that has no use for the client subnet.
+    named-checkconf warns about both.
+    """
+    cmd = isctest.run.cmd([os.environ["CHECKCONF"], "warn-ecs.conf"])
+    for warning in (
+        "warn-ecs.conf:4: '.' is the root or a top-level domain",
+        "warn-ecs.conf:5: 'com' is the root or a top-level domain",
+        "warn-ecs.conf:6: '2.0.192.in-addr.arpa' is a reverse zone",
+        "warn-ecs.conf:7: '8.b.d.0.1.0.0.2.ip6.arpa' is a reverse zone",
+        "warn-ecs.conf:8: 'bits-v4' cannot exceed 24 and will be reduced",
+        "warn-ecs.conf:8: 'bits-v6' cannot exceed 56 and will be reduced",
+        "warn-ecs.conf:2: the IPv4 prefix length of 'ecs-bits' cannot exceed 24",
+        "warn-ecs.conf:2: the IPv6 prefix length of 'ecs-bits' cannot exceed 56",
+    ):
+        assert warning in cmd.out

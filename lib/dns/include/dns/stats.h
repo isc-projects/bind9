@@ -72,7 +72,9 @@ enum {
 	dns_resstatscounter_priming = 39,
 	dns_resstatscounter_forwardonlyfail = 40,
 	dns_resstatscounter_mismatchtcp = 41,
-	dns_resstatscounter_max = 42,
+	dns_resstatscounter_ecsout = 42,
+	dns_resstatscounter_ecsin = 43,
+	dns_resstatscounter_max = 44,
 
 	/*
 	 * DNSSEC stats.

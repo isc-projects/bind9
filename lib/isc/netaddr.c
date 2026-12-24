@@ -431,3 +431,8 @@ isc_netaddr_isloopback(const isc_netaddr_t *na) {
 		return false;
 	}
 }
+
+bool
+isc_netaddr_isv4mapped(const isc_netaddr_t *na) {
+	return na->family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&na->type.in6);
+}

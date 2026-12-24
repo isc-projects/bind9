@@ -60,8 +60,9 @@ dns_zonefetch_run(void *arg) {
 	CHECK(dns_view_getresolver(view, &resolver));
 	result = dns_resolver_createfetch(
 		resolver, fetch->qname, fetch->qtype, NULL, NULL, NULL, NULL, 0,
-		fetch->options, 0, NULL, NULL, NULL, loop, dns_zonefetch_done,
-		fetch, NULL, &fetch->rrset, &fetch->sigset, &fetch->fetch);
+		NULL, fetch->options, 0, NULL, NULL, NULL, loop,
+		dns_zonefetch_done, fetch, NULL, &fetch->rrset, &fetch->sigset,
+		&fetch->fetch);
 	dns_resolver_detach(&resolver);
 	if (result == ISC_R_SUCCESS) {
 		return;

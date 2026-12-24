@@ -151,46 +151,59 @@ struct dns_view {
 	bool		      requestnsid;
 	bool		      requestzoneversion;
 	bool		      sendcookie;
-	dns_ttl_t	      maxcachettl;
-	dns_ttl_t	      maxncachettl;
-	dns_ttl_t	      mincachettl;
-	dns_ttl_t	      minncachettl;
-	uint32_t	      nta_lifetime;
-	uint32_t	      nta_recheck;
-	char		     *nta_file;
-	dns_ttl_t	      prefetch_trigger;
-	dns_ttl_t	      prefetch_eligible;
-	in_port_t	      dstport;
-	dns_aclenv_t	     *aclenv;
-	dns_rdatatype_t	      preferred_glue;
-	bool		      flush;
-	bool		      checknames;
-	uint16_t	      maxudp;
-	dns_ttl_t	      staleanswerttl;
-	dns_stale_answer_t    staleanswersok;	  /* rndc setting */
-	bool		      staleanswersenable; /* named.conf setting */
-	uint32_t	      staleanswerclienttimeout;
-	uint16_t	      nocookieudp;
-	uint16_t	      padding;
-	dns_acl_t	     *pad_acl;
-	dns_dns64list_t	      dns64;
-	unsigned int	      dns64cnt;
-	bool		      usedns64;
-	dns_rpz_zones_t	     *rpzs;
-	dns_catz_zones_t     *catzs;
-	dns_dlzdblist_t	      dlz_searched;
-	dns_dlzdblist_t	      dlz_unsearched;
-	uint32_t	      fail_ttl;
-	dns_badcache_t	     *failcache;
-	dns_unreachcache_t   *unreachcache;
-	unsigned int	      udpsize;
-	uint32_t	      sig0key_checks_limit;
-	uint32_t	      sig0message_checks_limit;
-	uint32_t	      maxrrperset;
-	uint32_t	      maxtypepername;
-	uint32_t	      max_delegation_servers;
-	uint16_t	      max_queries;
-	uint8_t		      max_restarts;
+
+	/*
+	 * EDNS Client Subnet (RFC 7871) in queries to authoritative
+	 * servers.
+	 */
+	dns_ecszones_t *ecszones;   /* Domains that get the option */
+	isc_buffer_t   *ecstypes;   /* Query types that get the option */
+	bool		ecsconf;    /* 'ecs-zones' or 'ecs-forward' is set */
+	uint8_t		ecsbits4;   /* Source prefix length, IPv4 */
+	uint8_t		ecsbits6;   /* Source prefix length, IPv6 */
+	dns_acl_t      *ecsforward; /* Clients that can set the subnet */
+	bool		ecsprivacy; /* Send no address by default */
+
+	dns_ttl_t	    maxcachettl;
+	dns_ttl_t	    maxncachettl;
+	dns_ttl_t	    mincachettl;
+	dns_ttl_t	    minncachettl;
+	uint32_t	    nta_lifetime;
+	uint32_t	    nta_recheck;
+	char		   *nta_file;
+	dns_ttl_t	    prefetch_trigger;
+	dns_ttl_t	    prefetch_eligible;
+	in_port_t	    dstport;
+	dns_aclenv_t	   *aclenv;
+	dns_rdatatype_t	    preferred_glue;
+	bool		    flush;
+	bool		    checknames;
+	uint16_t	    maxudp;
+	dns_ttl_t	    staleanswerttl;
+	dns_stale_answer_t  staleanswersok;	/* rndc setting */
+	bool		    staleanswersenable; /* named.conf setting */
+	uint32_t	    staleanswerclienttimeout;
+	uint16_t	    nocookieudp;
+	uint16_t	    padding;
+	dns_acl_t	   *pad_acl;
+	dns_dns64list_t	    dns64;
+	unsigned int	    dns64cnt;
+	bool		    usedns64;
+	dns_rpz_zones_t	   *rpzs;
+	dns_catz_zones_t   *catzs;
+	dns_dlzdblist_t	    dlz_searched;
+	dns_dlzdblist_t	    dlz_unsearched;
+	uint32_t	    fail_ttl;
+	dns_badcache_t	   *failcache;
+	dns_unreachcache_t *unreachcache;
+	unsigned int	    udpsize;
+	uint32_t	    sig0key_checks_limit;
+	uint32_t	    sig0message_checks_limit;
+	uint32_t	    maxrrperset;
+	uint32_t	    maxtypepername;
+	uint32_t	    max_delegation_servers;
+	uint16_t	    max_queries;
+	uint8_t		    max_restarts;
 
 	/*
 	 * Configurable data for server use only,
@@ -1247,4 +1260,48 @@ dns_view_setmaxdelegationservers(dns_view_t *view, uint32_t max_servers);
 /*%
  * Set the maximum number of delegation nameservers processed when looking up
  * their IP addresses.
+ */
+
+bool
+dns_view_clientsubnet(dns_view_t *view, const dns_name_t *name,
+		      dns_rdatatype_t type, const isc_netaddr_t *client,
+		      const dns_ecs_t *option, dns_ecs_t *subnet);
+/*%<
+ * Find the client subnet (RFC 7871) of a recursive query for 'name' and
+ * 'type'.  The cache lookup and the fetch of one query must agree on
+ * the subnet, so both take it from here.
+ *
+ * 'client' is the address of the client.  'option' is the client subnet
+ * option of the query when the view accepts it from this client, else
+ * NULL.
+ *
+ * When 'name' is in 'ecs-zones' and 'type' is in 'ecs-types', the subnet
+ * is the address prefix of 'option', or else of 'client', cut to the
+ * source prefix length that 'ecs-zones' or 'ecs-bits' gives.  It is the
+ * subnet of dns_ecs_setnoaddress(), a request for an answer for no
+ * subnet, when 'option' has no address, and for a client without an
+ * option when 'ecs-privacy' is set.
+ *
+ * For every other name and type the query has no subnet, with one
+ * exception: an 'option' without an address stays a request for an
+ * answer for no subnet, which goes on to the forwarders.
+ *
+ * In a view that has no 'ecs-zones' and no 'ecs-forward', no query has
+ * a subnet.
+ *
+ * Returns:
+ *
+ *\li	true: '*subnet' is the subnet for dns_resolver_createfetch() and
+ *	for the cache lookup.
+ *
+ *\li	false: the query has no subnet, and '*subnet' is initialised.
+ *
+ * Requires:
+ *
+ *\li	'view' is a valid view.
+ *
+ *\li	'client' is an IPv4 or an IPv6 address.
+ *
+ *\li	'option' is NULL, or an IPv4 or an IPv6 prefix, or it has no
+ *	address.
  */

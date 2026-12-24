@@ -173,6 +173,12 @@
     X(CFG_CLAUSE_DUAL_STACK_SERVERS, "dual-stack-servers") \
     X(CFG_CLAUSE_DUMP_FILE, "dump-file") \
     X(CFG_CLAUSE_DYNDB, "dyndb") \
+    X(CFG_CLAUSE_ECS, "ecs") \
+    X(CFG_CLAUSE_ECS_BITS, "ecs-bits") \
+    X(CFG_CLAUSE_ECS_FORWARD, "ecs-forward") \
+    X(CFG_CLAUSE_ECS_PRIVACY, "ecs-privacy") \
+    X(CFG_CLAUSE_ECS_TYPES, "ecs-types") \
+    X(CFG_CLAUSE_ECS_ZONES, "ecs-zones") \
     X(CFG_CLAUSE_EDE, "ede") \
     X(CFG_CLAUSE_EDNS, "edns") \
     X(CFG_CLAUSE_EDNS_UDP_SIZE, "edns-udp-size") \
@@ -231,6 +237,7 @@
     X(CFG_CLAUSE_HTTPS_PORT, "https-port") \
     X(CFG_CLAUSE_HTTP_STREAMS_PER_CONNECTION, "http-streams-per-connection") \
     X(CFG_CLAUSE_IDENTITY, "identity") \
+    X(CFG_CLAUSE_IGNORE_ECS_OPT, "ignore-ecs-opt") \
     X(CFG_CLAUSE_INCREMENT, "increment") \
     X(CFG_CLAUSE_INET, "inet") \
     X(CFG_CLAUSE_INITIAL_FILE, "initial-file") \

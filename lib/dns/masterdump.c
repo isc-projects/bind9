@@ -36,6 +36,7 @@
 
 #include <dns/db.h>
 #include <dns/dbiterator.h>
+#include <dns/ecs.h>
 #include <dns/fixedname.h>
 #include <dns/master.h>
 #include <dns/masterdump.h>
@@ -163,6 +164,19 @@ const dns_master_style_t dns_master_style_cache_with_expired = {
 		DNS_STYLEFLAG_MULTILINE | DNS_STYLEFLAG_RRCOMMENT |
 		DNS_STYLEFLAG_TRUST | DNS_STYLEFLAG_NCACHE |
 		DNS_STYLEFLAG_EXPIRED,
+	24,
+	32,
+	32,
+	40,
+	80,
+	8,
+	UINT_MAX
+};
+
+const dns_master_style_t dns_master_style_ecscache = {
+	DNS_STYLEFLAG_OMIT_CLASS | DNS_STYLEFLAG_MULTILINE |
+		DNS_STYLEFLAG_RRCOMMENT | DNS_STYLEFLAG_TRUST |
+		DNS_STYLEFLAG_NCACHE | DNS_STYLEFLAG_ECSCACHE,
 	24,
 	32,
 	32,
@@ -565,7 +579,7 @@ cleanup:
 static isc_result_t
 rdataset_totext(dns_rdataset_t *rdataset, const dns_name_t *owner_name,
 		dns_totext_ctx_t *ctx, bool omit_final_dot,
-		isc_buffer_t *target) {
+		const dns_ecs_t *subnet, isc_buffer_t *target) {
 	isc_result_t result;
 	unsigned int column;
 	bool first = true;
@@ -608,7 +622,8 @@ rdataset_totext(dns_rdataset_t *rdataset, const dns_name_t *owner_name,
 		if ((ctx->style.flags & DNS_STYLEFLAG_YAML) != 0) {
 			RETERR(str_totext("- '", target));
 			start = isc_buffer_used(target);
-		} else if ((ctx->style.flags & DNS_STYLEFLAG_COMMENTDATA) != 0)
+		} else if (subnet != NULL ||
+			   (ctx->style.flags & DNS_STYLEFLAG_COMMENTDATA) != 0)
 		{
 			RETERR(str_totext(";", target));
 		}
@@ -617,8 +632,9 @@ rdataset_totext(dns_rdataset_t *rdataset, const dns_name_t *owner_name,
 		 * Owner name.
 		 */
 		if (name != NULL &&
-		    !((ctx->style.flags & DNS_STYLEFLAG_OMIT_OWNER) != 0 &&
-		      !first))
+		    (subnet != NULL ||
+		     !((ctx->style.flags & DNS_STYLEFLAG_OMIT_OWNER) != 0 &&
+		       !first)))
 		{
 			unsigned int name_start = target->used;
 			RETERR(dns_name_totext(
@@ -756,15 +772,34 @@ rdataset_totext(dns_rdataset_t *rdataset, const dns_name_t *owner_name,
 			break;
 		} else {
 			dns_rdata_t rdata = DNS_RDATA_INIT;
+			dns_masterstyle_flags_t flags = ctx->style.flags;
+
+			/*
+			 * An answer for one client subnet is a comment.
+			 * Only its first line has the comment mark, so the
+			 * data must not go on to a second line.
+			 */
+			if (subnet != NULL) {
+				flags &= ~(DNS_STYLEFLAG_MULTILINE |
+					   DNS_STYLEFLAG_RRCOMMENT);
+			}
 
 			dns_rdataset_current(rdataset, &rdata);
 
 			RETERR(dns_rdata_tofmttext(
-				&rdata, ctx->origin, ctx->style.flags,
+				&rdata, ctx->origin, flags,
 				ctx->style.line_length -
 					ctx->style.rdata_column,
 				ctx->style.split_width, ctx->linebreak,
 				target));
+			if (subnet != NULL) {
+				char buf[DNS_ECS_FORMATSIZE];
+
+				dns_ecs_formatfordump(subnet, buf, sizeof(buf));
+				RETERR(str_totext(" ;; address prefix = ",
+						  target));
+				RETERR(str_totext(buf, target));
+			}
 			if (start != NULL) {
 				RETERR(yaml_stringify(target, start));
 				RETERR(str_totext("'\n", target));
@@ -892,7 +927,7 @@ dns_rdataset_totext(dns_rdataset_t *rdataset, const dns_name_t *owner_name,
 				       omit_final_dot, target);
 	} else {
 		return rdataset_totext(rdataset, owner_name, &ctx,
-				       omit_final_dot, target);
+				       omit_final_dot, NULL, target);
 	}
 }
 
@@ -909,7 +944,7 @@ dns_master_rdatasettotext(const dns_name_t *owner_name,
 		return ISC_R_UNEXPECTED;
 	}
 
-	return rdataset_totext(rdataset, owner_name, &ctx, false, target);
+	return rdataset_totext(rdataset, owner_name, &ctx, false, NULL, target);
 }
 
 isc_result_t
@@ -937,7 +972,8 @@ dns_master_questiontotext(const dns_name_t *owner_name,
 
 static isc_result_t
 dump_rdataset(isc_mem_t *mctx, const dns_name_t *name, dns_rdataset_t *rdataset,
-	      dns_totext_ctx_t *ctx, isc_buffer_t *buffer, FILE *f) {
+	      dns_totext_ctx_t *ctx, isc_buffer_t *buffer,
+	      const dns_ecs_t *subnet, FILE *f) {
 	isc_region_t r;
 	isc_result_t result;
 
@@ -976,7 +1012,8 @@ dump_rdataset(isc_mem_t *mctx, const dns_name_t *name, dns_rdataset_t *rdataset,
 	for (;;) {
 		int newlength;
 		void *newmem;
-		result = rdataset_totext(rdataset, name, ctx, false, buffer);
+		result = rdataset_totext(rdataset, name, ctx, false, subnet,
+					 buffer);
 		if (result != ISC_R_NOSPACE) {
 			break;
 		}
@@ -1065,6 +1102,9 @@ dump_rdatasets_text(isc_mem_t *mctx, const dns_name_t *name,
 	isc_region_t r;
 	dns_rdataset_t rdatasets[MAXSORT];
 	dns_rdataset_t *sorted[MAXSORT];
+	bool allsubnets[MAXSORT];
+	dns_ecs_t ecs, batch;
+	const dns_ecs_t *subnet = NULL;
 	int i, n;
 
 	itresult = dns_rdatasetiter_first(rdsiter);
@@ -1084,14 +1124,29 @@ dump_rdatasets_text(isc_mem_t *mctx, const dns_name_t *name,
 	}
 
 again:
+	/*
+	 * The rdatasets that are valid for one client subnet come after
+	 * the others, subnet by subnet.  One round dumps the rdatasets
+	 * of one subnet.
+	 */
 	for (i = 0; itresult == ISC_R_SUCCESS && i < MAXSORT;
 	     itresult = dns_rdatasetiter_next(rdsiter), i++)
 	{
 		dns_rdataset_init(&rdatasets[i]);
-		dns_rdatasetiter_current(rdsiter, &rdatasets[i]);
+		dns_rdatasetiter_current_ecs(rdsiter, &rdatasets[i], &ecs);
+		if (i == 0) {
+			batch = ecs;
+		} else if (!dns_ecs_equals(&ecs, &batch) ||
+			   (ecs.source != 0 && ecs.scope != batch.scope))
+		{
+			dns_rdataset_disassociate(&rdatasets[i]);
+			break;
+		}
+		allsubnets[i] = (ecs.source == 0 && ecs.scope == 0);
 		sorted[i] = &rdatasets[i];
 	}
 	n = i;
+	subnet = (n > 0 && batch.source != 0) ? &batch : NULL;
 
 	qsort(sorted, n, sizeof(sorted[0]), dump_order_compare);
 
@@ -1133,7 +1188,13 @@ again:
 			} else if (ANCIENT(rds)) {
 				fprintf(f, "; expired (awaiting cleanup)\n");
 			}
-			result = dump_rdataset(mctx, name, rds, ctx, buffer, f);
+			if ((ctx->style.flags & DNS_STYLEFLAG_ECSCACHE) != 0 &&
+			    allsubnets[rds - rdatasets])
+			{
+				fprintf(f, "; valid for all client subnets\n");
+			}
+			result = dump_rdataset(mctx, name, rds, ctx, buffer,
+					       subnet, f);
 			if (result != ISC_R_SUCCESS) {
 				dumpresult = result;
 			}
@@ -1659,6 +1720,9 @@ dumptostream(dns_dumpctx_t *dctx) {
 
 	if ((dctx->tctx.style.flags & DNS_STYLEFLAG_EXPIRED) != 0) {
 		options |= DNS_DB_EXPIREDOK;
+	}
+	if ((dctx->tctx.style.flags & DNS_STYLEFLAG_ECSCACHE) != 0) {
+		options |= DNS_DB_ECSOK;
 	}
 
 	bufmem = isc_mem_get(dctx->mctx, initial_buffer_length);
