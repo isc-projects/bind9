@@ -1,6 +1,7 @@
 // NS 9
 
 {% set max_validations_per_fetch = max_validations_per_fetch | default(16) %}
+{% set ans5 = Nameserver("ans5") %}
 
 options {
 	{% include_indented "_common/options.conf.j2" %}
@@ -14,5 +15,10 @@ options {
 {% include "_common/controls.conf.j2" %}
 {% include "_common/trusted.conf.j2" %}
 {% include "_common/root.hint.conf" %}
+
+zone "f217.test" {
+	type static-stub;
+	server-addresses { @ans5.ip@; };
+};
 
 {% include "_common/zones.conf.j2" %}

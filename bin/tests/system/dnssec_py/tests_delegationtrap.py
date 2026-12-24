@@ -36,43 +36,38 @@ as secure, and a deep chain is stopped by the recursion-query budget
 Zone hierarchy used by this module:
   .                          (ns1)  signed
   delegationtrap.            (ns2)  signed, secure delegation to:
-    attack.delegationtrap.   (ans4) custom auth; every label below the
+    attack.delegationtrap.   (ans7) custom auth; every label below the
                                     apex is served as its own secure zone
-                                    (see ans4/delegationtrap_ans.py)
+                                    (see ans7/ans.py)
   ns9: recursive validating resolver, default work limits
 """
 
 from dnssec_py.common import DNSSEC_PY_MARK
-from isctest.algorithms import ECDSAP256SHA256
-from isctest.template import NS2, Nameserver, zones
-from isctest.zone import PythonZoneKey, Zone, configure_root
+from isctest.template import ANS7, NS2, zones
+from isctest.zone import Zone, configure_root
 
 import isctest
 
-pytestmark = DNSSEC_PY_MARK
+pytestmark = [isctest.mark.with_ecdsa_deterministic, DNSSEC_PY_MARK]
 
-ANS4 = Nameserver("ans4")
+ZONE = "attack.delegationtrap."
 
 MAX_VALIDATIONS = 16
 
 # A depth whose chain of trust needs more DNSKEY/DS fetches than the default
 # max-recursion-queries budget allows, so the recursion-query limit stops it.
-DEEP = ".".join(["w"] * 32) + ".attack.delegationtrap"
+DEEP = ".".join(["w"] * 32) + f".{ZONE}"
 
 
 def bootstrap():
     """
-    Set up the delegationtrap hierarchy and the attacker key material.
+    Set up the delegationtrap hierarchy, the attacker zone signed for ans7.
 
-    The attacker zone attack.delegationtrap. is served dynamically by ans4;
-    only its key needs to exist on disk.  It is written both as a PEM (read
-    by the custom server) and, via a PythonZoneKey attached to the Zone, as
-    the DS that delegationtrap. (signed by dnssec-signzone) delegates to.
+    ans7 answers for everything below attack.delegationtrap. dynamically and
+    takes only the key from the signed zone.
     """
-    attack = Zone("attack.delegationtrap", ANS4)
-    attack_key = PythonZoneKey.generate(attack, alg=ECDSAP256SHA256)
-    attack_key.write_private_key_pem("ans4/attack_delegationtrap.pem")
-    attack.keys = [attack_key]
+    attack = Zone(ZONE, ANS7, signed=True)
+    attack.configure(csk=True)
 
     parent = Zone("delegationtrap", NS2, signed=True)
     parent.delegations = [attack]
@@ -95,7 +90,7 @@ def test_delegationtrap_shallow_secure(ns9):
     resolver answers NOERROR with the AD bit set.  This guards against the
     budget breaking ordinary validation.
     """
-    msg = isctest.query.create("leaf.attack.delegationtrap", "A")
+    msg = isctest.query.create(f"leaf.{ZONE}", "A")
     res = isctest.query.udp(msg, ns9.ip)
     isctest.check.noerror(res)
     isctest.check.adflag(res)
