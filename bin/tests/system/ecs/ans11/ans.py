@@ -63,7 +63,7 @@ class OmitOptionHandler(ResponseHandler):
         yield DnsResponseSend(qctx.response)
 
 
-class OtherSubnetHandler(ResponseHandler):
+class MismatchedOptionHandler(ResponseHandler):
     """
     Answer with the client subnet option of another network than that of
     the query.
@@ -114,7 +114,7 @@ def main() -> None:
     server.install_response_handlers(
         RefuseOptionHandler(),
         OmitOptionHandler(),
-        OtherSubnetHandler(),
+        MismatchedOptionHandler(),
         UnsolicitedOptionHandler(),
     )
     server.install_response_handlers(NoSubnetHandler())
