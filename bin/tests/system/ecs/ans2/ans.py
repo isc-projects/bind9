@@ -19,8 +19,14 @@ import dns.rcode
 import dns.rdatatype
 import dns.rrset
 
-from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
+from isctest.asyncserver import (
+    AsyncDnsServer,
+    QueryContext,
+    ResponseAction,
+    ResponseHandler,
+)
 from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.handlers import ResponseHandlerWrapper
 from isctest.asyncserver.matchers import Domain, LabelPredicate, Qname, Qtype
 
 from ..ecs_ans import ClientSubnet, NoSubnetHandler, rrset, subnet_text, txt
@@ -122,6 +128,38 @@ class ScopedAliasHandler(SubnetAnswerHandler):
         return int(self.matcher.of(ScopeLabel).matched_label)
 
 
+class SignAnswers(ResponseHandlerWrapper):
+    """
+    Sign the one RRset in the ANSWER section of the responses of the wrapped
+    handler, with the key of the zone of the query.
+    """
+
+    def _modify_response(
+        self, qctx: QueryContext, response_action: ResponseAction
+    ) -> None:
+        assert isinstance(
+            response_action, DnsResponseSend
+        ), "SignAnswers can only wrap handlers that yield DnsResponseSend"
+        (answer,) = response_action.response.answer
+        response_action.response.answer.append(qctx.sign(answer))
+
+
+class SecureSubnetHandler(SubnetAnswerHandler):
+    """
+    Tell the client subnet of a query for a name in the signed zone
+    "secure.test.", in an answer for that subnet only.  SignAnswers() adds
+    the signatures.
+    """
+
+    matcher = Domain("secure.test.") & Qtype(dns.rdatatype.TXT) & ClientSubnet()
+
+    def record(self, qctx: QueryContext) -> dns.rrset.RRset:
+        return txt(qctx.qname, subnet_text(self.query_option))
+
+    def scope(self, qctx: QueryContext) -> int:
+        return self.query_option.srclen
+
+
 class ShortLivedSubnetHandler(SubnetAnswerHandler):
     """
     Tell the client subnet of a query for "short-lived.ecs.test.", in an
@@ -135,29 +173,6 @@ class ShortLivedSubnetHandler(SubnetAnswerHandler):
 
     def scope(self, qctx: QueryContext) -> int:
         return self.query_option.srclen
-
-
-class SignedSubnetHandler(SubnetAnswerHandler):
-    """
-    Tell the client subnet of a query for a name in the signed zone
-    "secure.test.", in a signed answer for that subnet only.
-    """
-
-    matcher = Domain("secure.test.") & Qtype(dns.rdatatype.TXT) & ClientSubnet()
-
-    def record(self, qctx: QueryContext) -> dns.rrset.RRset:
-        return txt(qctx.qname, subnet_text(self.query_option))
-
-    def scope(self, qctx: QueryContext) -> int:
-        return self.query_option.srclen
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        async for action in super().get_responses(qctx):
-            (answer,) = action.response.answer
-            action.response.answer.append(qctx.sign(answer))
-            yield action
 
 
 class SubnetHandler(SubnetAnswerHandler):
@@ -210,8 +225,8 @@ def main() -> None:
     server.install_response_handlers(
         ScopedSubnetHandler(),
         ScopedAliasHandler(),
+        SignAnswers(SecureSubnetHandler()),
         ShortLivedSubnetHandler(),
-        SignedSubnetHandler(),
     )
     server.install_response_handlers(
         SubnetHandler(),
