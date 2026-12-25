@@ -128,21 +128,6 @@ class ScopedAliasHandler(SubnetAnswerHandler):
         return int(self.matcher.of(ScopeLabel).matched_label)
 
 
-class ShortLivedSubnetHandler(SubnetAnswerHandler):
-    """
-    Tell the client subnet of a query for "short-lived.ecs.test.", in an
-    answer for that subnet only that a cache can keep for 3 seconds.
-    """
-
-    matcher = Qname("short-lived.ecs.test.") & Qtype(dns.rdatatype.TXT) & ClientSubnet()
-
-    def record(self, qctx: QueryContext) -> dns.rrset.RRset:
-        return txt(qctx.qname, subnet_text(self.query_option), ttl=3)
-
-    def scope(self, qctx: QueryContext) -> int:
-        return self.query_option.srclen
-
-
 class SignAnswers(ResponseHandlerWrapper):
     """
     Sign the one RRset in the ANSWER section of the responses of the wrapped
@@ -170,6 +155,21 @@ class SecureSubnetHandler(SubnetAnswerHandler):
 
     def record(self, qctx: QueryContext) -> dns.rrset.RRset:
         return txt(qctx.qname, subnet_text(self.query_option))
+
+    def scope(self, qctx: QueryContext) -> int:
+        return self.query_option.srclen
+
+
+class ShortLivedSubnetHandler(SubnetAnswerHandler):
+    """
+    Tell the client subnet of a query for "short-lived.ecs.test.", in an
+    answer for that subnet only that a cache can keep for 3 seconds.
+    """
+
+    matcher = Qname("short-lived.ecs.test.") & Qtype(dns.rdatatype.TXT) & ClientSubnet()
+
+    def record(self, qctx: QueryContext) -> dns.rrset.RRset:
+        return txt(qctx.qname, subnet_text(self.query_option), ttl=3)
 
     def scope(self, qctx: QueryContext) -> int:
         return self.query_option.srclen
@@ -225,8 +225,8 @@ def main() -> None:
     server.install_response_handlers(
         ScopedSubnetHandler(),
         ScopedAliasHandler(),
-        ShortLivedSubnetHandler(),
         SignAnswers(SecureSubnetHandler()),
+        ShortLivedSubnetHandler(),
     )
     server.install_response_handlers(
         SubnetHandler(),
