@@ -1,3 +1,5 @@
 {% include "_common/zones/template.db.j2.manual" %}
 
-grandsib	TXT	"foo"
+; An ordinary name, not a delegation: the genuine answer to a DS query for it
+; is NODATA, which the sibling-zone NSEC3 attack adds its forged record to.
+grandsib	TXT	"contents do not matter"
