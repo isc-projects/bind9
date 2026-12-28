@@ -22,6 +22,7 @@ import dns.rrset
 
 from isctest.asyncserver import AsyncDnsServer, QueryContext, ResponseHandler
 from isctest.asyncserver.actions import DnsResponseSend
+from isctest.asyncserver.handlers import SingleResponseHandler
 from isctest.asyncserver.matchers import Qname, Qtype
 from isctest.zone import Nsec3Params
 
@@ -67,9 +68,7 @@ class GrandchildAHandler(ResponseHandler):
     subsequent validation-related queries are handled by subclasses of
     SpoofedNsecHandler, which intend to trick the validator into treating the
     grandchild zones as unsigned ones by signing forged NSEC(3) records with
-    the grandparent zone's signing key.  The exception is
-    "spoofed.victim.child.sibling-nsec3.test.", a name in the child zone
-    itself, whose DS query is handled by VictimDsHandler.
+    the grandparent zone's signing key.
     """
 
     matcher = Qname(
@@ -81,7 +80,6 @@ class GrandchildAHandler(ResponseHandler):
         "www-bind.grand-too-many.c.p031.test.",
         "www-bind.grand-almost-too-many.c.p031.test.",
         "www-bind.grand3.c.p031.test.",
-        "spoofed.victim.child.sibling-nsec3.test.",
     ) & Qtype(dns.rdatatype.A)
 
     async def get_responses(
@@ -161,6 +159,17 @@ class GrandchildDsNsec3Handler(SpoofedNsecHandler):
     def spoofed_rrset(self) -> dns.rrset.RRset:
         qname = dns.name.from_text(self.qname)
         return nsec3(qname, qname.parent().parent(), Nsec3Params())
+
+
+class VictimAHandler(SingleResponseHandler):
+    """
+    This handler imitates successfully spoofing an unsigned response to an A
+    query for a name below "victim.child.sibling-nsec3.test.".  The subsequent
+    DS query is handled by VictimDsHandler.
+    """
+
+    matcher = Qname("spoofed.victim.child.sibling-nsec3.test.") & Qtype(dns.rdatatype.A)
+    answer = [a(matcher.of(Qname).qname, "6.6.6.60")]
 
 
 class VictimDsHandler(ResponseHandler):
@@ -269,6 +278,7 @@ def main() -> None:
         GrandchildAHandler(),
         GrandchildDsNsecHandler(),
         GrandchildDsNsec3Handler(),
+        VictimAHandler(),
         VictimDsHandler(),
         DummyRrsigFirstGrandchildDsNsecHandler(),
         DummyRrsigLastGrandchildDsNsecHandler(),
