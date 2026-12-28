@@ -73,7 +73,9 @@ class GrandchildAHandler(ResponseHandler):
     subsequent validation-related queries are handled by subclasses of
     SpoofedNsecHandler, which intend to trick the validator into treating the
     grandchild zones as unsigned ones by signing forged NSEC(3) records with
-    the grandparent zone's signing key.
+    the grandparent zone's signing key.  The exception is
+    "www-bind.grandsib.c.p031.test.", a name in the child zone itself, whose
+    DS query is handled by GrandsiblingDsHandler.
     """
 
     matcher = Qname(
@@ -169,16 +171,20 @@ class GrandchildDsNsec3Handler(SpoofedNsecHandler):
 
 class GrandsiblingDsHandler(ResponseHandler):
     """
-    This handler imitates successfully spoofing a response to a DS query for a
-    signed grandchild domain ("grandsib.c.p031.test."); the spoofed response is
-    one replayed from the child zone ("c.p031.test."), but with a forged NSEC3
-    record prepended to its AUTHORITY section; that forged record is signed
-    using a sibling zone's ("attacker.p031.test.") signing key.  The sibling
-    zone's NSEC3 salt is chosen specifically so that the NSEC3 hash for
-    "grandsib.c.p031.test." salted with the sibling zone's salt sorts before
-    the NSEC3 hash for the same name salted with the child zone's salt.  A
-    vulnerable resolver treats such a response as sufficient to prove that the
-    grandchild zone is an insecure one.
+    This handler imitates successfully spoofing a response to a DS query for
+    "grandsib.c.p031.test.", an ordinary name in the child zone
+    ("c.p031.test.") that owns a TXT record and is not a delegation.  The
+    spoofed response is the child zone's genuine NODATA response, which proves
+    that the name has no DS, with a forged NSEC3 record prepended to its
+    AUTHORITY section; that forged record is signed using a sibling zone's
+    ("attacker.p031.test.") signing key and claims that the name is a
+    delegation.  The sibling zone's NSEC3 salt is chosen specifically so that
+    the NSEC3 hash for "grandsib.c.p031.test." salted with the sibling zone's
+    salt sorts before the NSEC3 hash for the same name salted with the child
+    zone's salt: the resolver keeps the NSEC3 records of a negative response
+    ordered by owner name, and a vulnerable one acts on the first record whose
+    hash matches the name.  A vulnerable resolver treats such a response as
+    sufficient to prove that the name is an insecure delegation.
     """
 
     matcher = Qname("grandsib.c.p031.test.") & Qtype(dns.rdatatype.DS)

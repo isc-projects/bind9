@@ -24,9 +24,10 @@ SIBLING = f"attacker.{PARENT}"
 # insecure-delegation proof is owned by its grandparent zone.
 GRANDCHILD = f"grand.{CHILD}"
 GRANDCHILD3 = f"grand3.{CHILD}"
-# #6234 (sibling-zone NSEC3): a grandchild whose forged NSEC3
-# insecure-delegation proof is owned by an unrelated but correctly delegated
-# and signed sibling zone.
+# #6234 (sibling-zone NSEC3): an ordinary name in the child zone (see
+# ans1/zones/c.p031.test.db.j2.manual) whose forged NSEC3 insecure-delegation
+# proof is owned by an unrelated but correctly delegated and signed sibling
+# zone.
 GRANDCHILD3_SIBLING = f"grandsib.{CHILD}"
 # #6321 (mixed-signer RRSIG): grandchildren whose grandparent-signed NSEC
 # forgery also carries a dummy RRSIG naming the NSEC owner itself as signer,
@@ -245,12 +246,12 @@ def test_resolver_rejects_sibling_zone_nsec3(ns2):
 
     The forged DS NODATA answer carries, ahead of the real child-signed proof,
     an NSEC3 owned by an unrelated but genuinely delegated and signed sibling
-    zone, whose owner hash matches the grandchild under the sibling's own
+    zone, whose owner hash matches GRANDCHILD3_SIBLING under the sibling's own
     parameters and whose NS bit is set.  Every signature in the answer is
-    valid.  is_insecure_referral()'s trynsec3 arm sorts this record first (the
-    salts are chosen so its hash does) and, before the fix, derived its signer
-    as owner-minus-hash-label -> SIBLING, which is not on the path between the
-    grandparent and the grandchild, so the label-count check in
+    valid.  is_insecure_referral()'s trynsec3 arm sees this record first (the
+    salts are chosen so its hash sorts first) and, before the fix, derived its
+    signer as owner-minus-hash-label -> SIBLING, which is not on the path
+    between PARENT and GRANDCHILD3_SIBLING, so the label-count check in
     closer_secure_ds_exists() was vacuous and the secure DS at CHILD was never
     consulted.
 
