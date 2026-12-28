@@ -23,7 +23,13 @@ from isctest.zone import Nsec3Params
 
 from ..ds_denial_ans import a, nsec3
 
-VICTIM = "victim.child.sibling-nsec3.test."
+CHILD = "child.sibling-nsec3.test."
+VICTIM = f"victim.{CHILD}"
+
+
+class AttackNsHandler(SingleResponseHandler):
+    matcher = Qname(CHILD) & Qtype(dns.rdatatype.NS)
+    rcode = dns.rcode.NXDOMAIN
 
 
 class AttackAHandler(SingleResponseHandler):
@@ -84,6 +90,7 @@ class AttackDsHandler(ResponseHandler):
 def main() -> None:
     server = AsyncDnsServer(default_rcode=dns.rcode.NOERROR, default_aa=True)
     server.install_response_handlers(
+        AttackNsHandler(),
         AttackAHandler(),
         AttackDsHandler(),
     )
