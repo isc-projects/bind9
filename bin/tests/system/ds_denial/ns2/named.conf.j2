@@ -1,6 +1,7 @@
 // validating resolver
 
 {% set ans1 = Nameserver("ans1") %}
+{% set ans3 = Nameserver("ans3") %}
 
 options {
 	{% include_indented "_common/options.conf.j2" %}
@@ -10,9 +11,11 @@ options {
 	// NSEC from an earlier forgery lets aggressive-NSEC synthesis answer the
 	// grandchild query before the DS fetch that drives is_insecure_referral().
 	synth-from-dnssec no;
+{% if MAX_VALIDATIONS is defined %}
 	// Pinned so the RRSIG-count cap in is_insecure_referral() is tested
 	// against a known number rather than the built-in default.
 	max-validations-per-fetch @MAX_VALIDATIONS@;
+{% endif %}
 };
 
 {% include "_common/controls.conf.j2" %}
@@ -22,6 +25,11 @@ options {
 zone "p031.test" {
 	type static-stub;
 	server-addresses { @ans1.ip@; };
+};
+
+zone "sibling-nsec3.test" {
+	type static-stub;
+	server-addresses { @ans3.ip@; };
 };
 
 {% include "_common/trusted.conf.j2" %}
