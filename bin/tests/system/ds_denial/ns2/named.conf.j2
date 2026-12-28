@@ -26,4 +26,9 @@ zone "p031.test" {
 	server-addresses { @ans1.ip@; };
 };
 
+zone "sibling-nsec3.test" {
+	type static-stub;
+	server-addresses { @ans1.ip@; };
+};
+
 {% include "_common/trusted.conf.j2" %}

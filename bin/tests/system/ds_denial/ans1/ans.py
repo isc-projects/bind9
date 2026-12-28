@@ -68,8 +68,8 @@ class GrandchildAHandler(ResponseHandler):
     SpoofedNsecHandler, which intend to trick the validator into treating the
     grandchild zones as unsigned ones by signing forged NSEC(3) records with
     the grandparent zone's signing key.  The exception is
-    "www-bind.grandsib.c.p031.test.", a name in the child zone itself, whose
-    DS query is handled by GrandsiblingDsHandler.
+    "spoofed.victim.child.sibling-nsec3.test.", a name in the child zone
+    itself, whose DS query is handled by VictimDsHandler.
     """
 
     matcher = Qname(
@@ -81,7 +81,7 @@ class GrandchildAHandler(ResponseHandler):
         "www-bind.grand-too-many.c.p031.test.",
         "www-bind.grand-almost-too-many.c.p031.test.",
         "www-bind.grand3.c.p031.test.",
-        "www-bind.grandsib.c.p031.test.",
+        "spoofed.victim.child.sibling-nsec3.test.",
     ) & Qtype(dns.rdatatype.A)
 
     async def get_responses(
@@ -163,25 +163,26 @@ class GrandchildDsNsec3Handler(SpoofedNsecHandler):
         return nsec3(qname, qname.parent().parent(), Nsec3Params())
 
 
-class GrandsiblingDsHandler(ResponseHandler):
+class VictimDsHandler(ResponseHandler):
     """
     This handler imitates successfully spoofing a response to a DS query for
-    "grandsib.c.p031.test.", an ordinary name in the child zone
-    ("c.p031.test.") that owns a TXT record and is not a delegation.  The
-    spoofed response is the child zone's genuine NODATA response, which proves
-    that the name has no DS, with a forged NSEC3 record prepended to its
-    AUTHORITY section; that forged record is signed using a sibling zone's
-    ("attacker.p031.test.") signing key and claims that the name is a
-    delegation.  The sibling zone's NSEC3 salt is chosen specifically so that
-    the NSEC3 hash for "grandsib.c.p031.test." salted with the sibling zone's
-    salt sorts before the NSEC3 hash for the same name salted with the child
-    zone's salt: the resolver keeps the NSEC3 records of a negative response
-    ordered by owner name, and a vulnerable one acts on the first record whose
-    hash matches the name.  A vulnerable resolver treats such a response as
-    sufficient to prove that the name is an insecure delegation.
+    "victim.child.sibling-nsec3.test.", an ordinary name in the child zone
+    ("child.sibling-nsec3.test.") that owns a TXT record and is not a
+    delegation.  The spoofed response is the child zone's genuine NODATA
+    response, which proves that the name has no DS, with a forged NSEC3 record
+    prepended to its AUTHORITY section; that forged record is signed using a
+    sibling zone's ("attacker.sibling-nsec3.test.") signing key and claims that
+    the name is a delegation.  The sibling zone's NSEC3 salt is chosen
+    specifically so that the NSEC3 hash for "victim.child.sibling-nsec3.test."
+    salted with the sibling zone's salt sorts before the NSEC3 hash for the
+    same name salted with the child zone's salt: the resolver keeps the NSEC3
+    records of a negative response ordered by owner name, and a vulnerable one
+    acts on the first record whose hash matches the name.  A vulnerable
+    resolver treats such a response as sufficient to prove that the name is an
+    insecure delegation.
     """
 
-    matcher = Qname("grandsib.c.p031.test.") & Qtype(dns.rdatatype.DS)
+    matcher = Qname("victim.child.sibling-nsec3.test.") & Qtype(dns.rdatatype.DS)
 
     async def get_responses(
         self, qctx: QueryContext
@@ -268,7 +269,7 @@ def main() -> None:
         GrandchildAHandler(),
         GrandchildDsNsecHandler(),
         GrandchildDsNsec3Handler(),
-        GrandsiblingDsHandler(),
+        VictimDsHandler(),
         DummyRrsigFirstGrandchildDsNsecHandler(),
         DummyRrsigLastGrandchildDsNsecHandler(),
         TooManyRrsigsGrandchildDsNsecHandler(),
