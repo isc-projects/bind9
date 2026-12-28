@@ -9,6 +9,8 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
+import dns.name
+import dns.rdatatype
 import pytest
 
 from ds_denial.common import check_no_downgrade, check_refusal_logged
@@ -49,7 +51,8 @@ def bootstrap():
     # Salt for this zone is specifically chosen so that the NSEC3 hash for
     # "victim.child.sibling-nsec3.test." salted with this zone's salt sorts
     # before the NSEC3 hash for the same name salted with the
-    # "child.sibling-nsec3.test." zone's salt.
+    # "child.sibling-nsec3.test." zone's salt;
+    # test_auth_serves_sibling_nsec3_first() checks that it does.
     chosen_salt = "02"
     sibling = isctest.zone.Zone(SIBLING, isctest.template.ANS3, signed=True)
     sibling.configure(csk=True, nsec3=isctest.zone.Nsec3Params(salt=chosen_salt))
@@ -59,6 +62,35 @@ def bootstrap():
     parent.configure(csk=True)
 
     return {"trust_anchors": parent.trust_anchors()}
+
+
+@pytest.mark.asyncserver_test
+def test_auth_serves_sibling_nsec3_first(ans3):
+    """
+    Check the attacker's server, not the resolver.
+
+    The resolver keeps the NSEC3 records of a negative answer ordered by
+    owner name, and a vulnerable one acts on the first record whose hash
+    matches the queried name.  The reproducer below therefore relies on the
+    sibling zone's forged NSEC3 record sorting before the child zone's
+    genuine one, which is what the sibling zone's salt is chosen for.  If a
+    change to the names or the salts ever breaks that, the reproducer no
+    longer exercises the flaw: without the fix, the resolver then rejects the
+    forged answer anyway.  This check says so plainly, while the reproducer
+    would only report a missing log line, which tells nothing about the
+    order.
+    """
+    response = isctest.query.tcp(isctest.query.create(VICTIM, "DS"), ans3.ip)
+    isctest.check.noerror(response)
+
+    hash_labels = {
+        rrset.name.parent(): rrset.name.labels[0].upper()
+        for rrset in response.authority
+        if rrset.rdtype == dns.rdatatype.NSEC3
+    }
+    sibling_hash = hash_labels[dns.name.from_text(SIBLING)]
+    child_hash = hash_labels[dns.name.from_text(CHILD)]
+    assert sibling_hash < child_hash, response.to_text()
 
 
 def test_resolver_rejects_sibling_zone_nsec3(ns2):
