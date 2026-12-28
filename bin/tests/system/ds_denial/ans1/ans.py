@@ -9,14 +9,13 @@
 # See the COPYRIGHT file distributed with this work for additional
 # information regarding copyright ownership.
 
-from collections.abc import AsyncGenerator, Iterable
+from collections.abc import AsyncGenerator
 
 import abc
 
 import dns.name
 import dns.rcode
 import dns.rdata
-import dns.rdataclass
 import dns.rdatatype
 import dns.rrset
 
@@ -26,39 +25,13 @@ from isctest.asyncserver.handlers import SingleResponseHandler
 from isctest.asyncserver.matchers import Qname, Qtype
 from isctest.zone import Nsec3Params
 
+from ..ds_denial_ans import a, nsec3, rrset
+
 MAX_VALIDATIONS_PER_FETCH = 16
-
-
-def rrset(
-    owner: str | dns.name.Name,
-    rdtype: dns.rdatatype.RdataType,
-    rdata: str | dns.rdata.Rdata,
-    ttl: int = 300,
-) -> dns.rrset.RRset:
-    if isinstance(rdata, dns.rdata.Rdata):
-        return dns.rrset.from_rdata(owner, ttl, rdata)
-    return dns.rrset.from_text(owner, ttl, dns.rdataclass.IN, rdtype, rdata)
-
-
-def a(owner: str | dns.name.Name, address: str) -> dns.rrset.RRset:
-    return rrset(owner, dns.rdatatype.A, address)
 
 
 def nsec(owner: str | dns.name.Name, next_name: str, types: str) -> dns.rrset.RRset:
     return rrset(owner, dns.rdatatype.NSEC, f"{next_name} {types}")
-
-
-def nsec3(
-    name: dns.name.Name,
-    origin: dns.name.Name,
-    params: Nsec3Params,
-    types: Iterable[dns.rdatatype.RdataType] = (dns.rdatatype.NS,),
-) -> dns.rrset.RRset:
-    return rrset(
-        params.owner(name, origin=origin),
-        dns.rdatatype.NSEC3,
-        params.rdata(next_name=name, types=types),
-    )
 
 
 class ChildNsHandler(SingleResponseHandler):
@@ -166,60 +139,6 @@ class GrandchildDsNsec3Handler(SpoofedNsecHandler):
         return nsec3(qname, qname.parent().parent(), Nsec3Params())
 
 
-class VictimAHandler(SingleResponseHandler):
-    """
-    This handler imitates successfully spoofing an unsigned response to an A
-    query for a name below "victim.child.sibling-nsec3.test.".  The subsequent
-    DS query is handled by VictimDsHandler.
-    """
-
-    matcher = Qname("spoofed.victim.child.sibling-nsec3.test.") & Qtype(dns.rdatatype.A)
-    answer = [a(matcher.of(Qname).qname, "6.6.6.60")]
-
-
-class VictimDsHandler(ResponseHandler):
-    """
-    This handler imitates successfully spoofing a response to a DS query for
-    "victim.child.sibling-nsec3.test.", an ordinary name in the child zone
-    ("child.sibling-nsec3.test.") that owns a TXT record and is not a
-    delegation.  The spoofed response is the child zone's genuine NODATA
-    response, which proves that the name has no DS, with a forged NSEC3 record
-    prepended to its AUTHORITY section; that forged record is signed using a
-    sibling zone's ("attacker.sibling-nsec3.test.") signing key and claims that
-    the name is a delegation.  The sibling zone's NSEC3 salt is chosen
-    specifically so that the NSEC3 hash for "victim.child.sibling-nsec3.test."
-    salted with the sibling zone's salt sorts before the NSEC3 hash for the
-    same name salted with the child zone's salt: the resolver keeps the NSEC3
-    records of a negative response ordered by owner name, and a vulnerable one
-    acts on the first record whose hash matches the name.  A vulnerable
-    resolver treats such a response as sufficient to prove that the name is an
-    insecure delegation.
-    """
-
-    matcher = Qname("victim.child.sibling-nsec3.test.") & Qtype(dns.rdatatype.DS)
-
-    async def get_responses(
-        self, qctx: QueryContext
-    ) -> AsyncGenerator[DnsResponseSend, None]:
-        assert qctx.zone
-        assert qctx.zone.origin
-        parent_origin = qctx.zone.origin.parent()
-        sibling_origin = dns.name.from_text("attacker", origin=parent_origin)
-
-        # Salt for this zone is specifically chosen at signing time; see
-        # docstring above and bootstrap() in tests_ds_denial_sibling.py.
-        sibling_nsec3 = Nsec3Params.from_zone(qctx.zones[sibling_origin])
-        forged_nsec3_rrset = nsec3(qctx.qname, sibling_origin, sibling_nsec3)
-
-        sibling_key = qctx.keys[sibling_origin][0]
-        forged_nsec3_rrsig = qctx.sign(forged_nsec3_rrset, key=sibling_key)
-
-        qctx.response.authority.insert(0, forged_nsec3_rrset)
-        qctx.response.authority.insert(1, forged_nsec3_rrsig)
-
-        yield DnsResponseSend(qctx.response)
-
-
 class DummyRrsigGrandchildDsNsecHandler(GrandchildDsNsecHandler, abc.ABC):
     """
     Adds one extra RRSIG to the AUTHORITY section: a dummy one that uses the
@@ -284,8 +203,6 @@ def main() -> None:
         GrandchildAHandler(),
         GrandchildDsNsecHandler(),
         GrandchildDsNsec3Handler(),
-        VictimAHandler(),
-        VictimDsHandler(),
         DummyRrsigFirstGrandchildDsNsecHandler(),
         DummyRrsigLastGrandchildDsNsecHandler(),
         TooManyRrsigsGrandchildDsNsecHandler(),
