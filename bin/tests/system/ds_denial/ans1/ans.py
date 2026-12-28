@@ -186,7 +186,7 @@ class GrandsiblingDsHandler(ResponseHandler):
         sibling_origin = dns.name.from_text("attacker", origin=parent_origin)
 
         # Salt for this zone is specifically chosen at signing time; see
-        # docstring above and bootstrap() in tests_nsec_grandparent.py.
+        # docstring above and bootstrap() in tests_ds_denial_grandparent.py.
         sibling_nsec3 = Nsec3Params.from_zone(qctx.zones[sibling_origin])
         forged_nsec3_rrset = nsec3(qctx.qname, sibling_origin, sibling_nsec3)
 
