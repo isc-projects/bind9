@@ -1,6 +1,7 @@
 // validating resolver
 
 {% set ans1 = Nameserver("ans1") %}
+{% set ans3 = Nameserver("ans3") %}
 
 options {
 	{% include_indented "_common/options.conf.j2" %}
@@ -28,7 +29,7 @@ zone "p031.test" {
 
 zone "sibling-nsec3.test" {
 	type static-stub;
-	server-addresses { @ans1.ip@; };
+	server-addresses { @ans3.ip@; };
 };
 
 {% include "_common/trusted.conf.j2" %}

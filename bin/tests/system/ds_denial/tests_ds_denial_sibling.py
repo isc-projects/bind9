@@ -20,7 +20,7 @@ CHILD = f"child.{PARENT}"
 # The attacker-controlled sibling zone.
 SIBLING = f"attacker.{PARENT}"
 # #6234 (sibling-zone NSEC3): an ordinary name in the child zone (see
-# ans1/zones/child.sibling-nsec3.test.db.j2.manual) whose forged NSEC3
+# ans3/zones/child.sibling-nsec3.test.db.j2.manual) whose forged NSEC3
 # insecure-delegation proof is owned by an unrelated but correctly delegated
 # and signed sibling zone.
 VICTIM = f"victim.{CHILD}"
@@ -43,7 +43,7 @@ pytestmark = [
 
 
 def bootstrap():
-    child = isctest.zone.Zone(CHILD, isctest.template.ANS1, signed=True)
+    child = isctest.zone.Zone(CHILD, isctest.template.ANS3, signed=True)
     child.configure(csk=True, nsec3=isctest.zone.Nsec3Params())
 
     # Salt for this zone is specifically chosen so that the NSEC3 hash for
@@ -51,10 +51,10 @@ def bootstrap():
     # before the NSEC3 hash for the same name salted with the
     # "child.sibling-nsec3.test." zone's salt.
     chosen_salt = "02"
-    sibling = isctest.zone.Zone(SIBLING, isctest.template.ANS1, signed=True)
+    sibling = isctest.zone.Zone(SIBLING, isctest.template.ANS3, signed=True)
     sibling.configure(csk=True, nsec3=isctest.zone.Nsec3Params(salt=chosen_salt))
 
-    parent = isctest.zone.Zone(PARENT, isctest.template.ANS1, signed=True)
+    parent = isctest.zone.Zone(PARENT, isctest.template.ANS3, signed=True)
     parent.delegations = [child, sibling]
     parent.configure(csk=True)
 
