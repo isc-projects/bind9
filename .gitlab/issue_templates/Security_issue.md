@@ -1,10 +1,21 @@
 <!--
+IMPORTANT! READ THIS!
+
 Provide ONLY the information requested by this template, with the minimum
 detail needed to reproduce and assess the issue.
+
 No code flow explanation, no affected version ranges, no history of code changes,
 no CVSS scoring, etc. Our team handles all that.
 
+BIND 9 is part of Anthropic OSS Scanner; we already have all the security issues
+that can be found by frontier AI models reported, so we are not really interested
+in AI-generated reports unless they are really innovative.
+
+Additionally, reporters reporting AI-generated security reports don't receive
+any credits unless they can prove a substantial human involvement.
+
 Security reports receive priority.
+
 Fake reports waste resources and delay other project work, and result in an
 immediate ban.
 -->
